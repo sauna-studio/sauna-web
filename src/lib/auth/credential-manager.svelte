@@ -135,8 +135,10 @@
 								selectedID = credential.credentialID;
 								message = '';
 							}}
-							aria-label={`Passkey ${index + 1}を失効する`}>失効する</Button
+							aria-label={`Passkey ${index + 1}を失効する`}
 						>
+							失効する
+						</Button>
 					</div>
 				</li>
 			{/each}
@@ -156,8 +158,10 @@
 					disabled={busy}
 					onclick={() => {
 						selectedID = null;
-					}}>戻る</Button
+					}}
 				>
+					戻る
+				</Button>
 			</div>
 		{:else if creationOptions}
 			<div class="space-y-3 rounded-lg border border-border p-4">
@@ -168,15 +172,19 @@
 					disabled={busy}
 					onclick={() => {
 						creationOptions = null;
-					}}>追加をやめる</Button
+					}}
 				>
+					追加をやめる
+				</Button>
 			</div>
 		{:else}
 			<Button
 				variant="outline"
 				disabled={!supported || busy || credentials.length >= 10}
-				onclick={authorizeAddition}>既存のPasskeyで確認して追加</Button
+				onclick={authorizeAddition}
 			>
+				既存のPasskeyで確認して追加
+			</Button>
 		{/if}
 		{#if credentials.length >= 10}<p class="text-sm">Passkeyは10個まで登録できます。</p>{/if}
 	{:else}
