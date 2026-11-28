@@ -51,8 +51,9 @@
 			href={resolve('/')}
 			class="flex items-center gap-2 text-lg font-semibold tracking-tight"
 			aria-label="Sauna Studio ホーム"
-			><Waves aria-hidden="true" class="size-6 text-primary" /> Sauna Studio</a
 		>
+			<Waves aria-hidden="true" class="size-6 text-primary" /> Sauna Studio
+		</a>
 		<Button
 			variant="outline"
 			size="icon"
@@ -89,9 +90,9 @@
 			>
 				<div class="sun-orb absolute top-9 right-10 size-24 rounded-full bg-primary/20"></div>
 				<Waves class="relative size-44 text-primary/70" strokeWidth={0.8} />
-				<span class="absolute bottom-7 left-8 text-xs tracking-[.25em] text-muted-foreground"
-					>WARM · COOL · REST</span
-				>
+				<span class="absolute bottom-7 left-8 text-xs tracking-[.25em] text-muted-foreground">
+					WARM · COOL · REST
+				</span>
 			</div>
 		</section>
 		<section aria-labelledby="experience-title" class="mb-14">
@@ -100,13 +101,13 @@
 			</h2>
 			<div class="grid gap-4 md:grid-cols-3">
 				{#each [{ title: '貸切サウナ', text: '大切な人と、自分たちのペースで。', icon: Flame }, { title: '共用サウナ', text: '熱と静けさを、気軽に楽しむ。', icon: Waves }, { title: 'テントレンタル', text: '川辺で過ごす、もう少し長い時間。', icon: Tent }] as item (item.title)}
-					<Card.Root class="shadow-none"
-						><Card.Header
-							><item.icon aria-hidden="true" class="mb-3 size-6 text-primary" /><Card.Title
-								>{item.title}</Card.Title
-							><Card.Description class="leading-7">{item.text}</Card.Description></Card.Header
-						></Card.Root
-					>
+					<Card.Root class="shadow-none">
+						<Card.Header>
+							<item.icon aria-hidden="true" class="mb-3 size-6 text-primary" /><Card.Title>
+								{item.title}
+							</Card.Title><Card.Description class="leading-7">{item.text}</Card.Description>
+						</Card.Header>
+					</Card.Root>
 				{/each}
 			</div>
 		</section>
@@ -138,9 +139,9 @@
 								{$errors.guests?.[0] ?? ''}
 							</p>
 						</div>
-						<Button type="submit" class="mt-7" disabled={$submitting}
-							>イメージする <ArrowRight aria-hidden="true" class="size-4" /></Button
-						>
+						<Button type="submit" class="mt-7" disabled={$submitting}>
+							イメージする <ArrowRight aria-hidden="true" class="size-4" />
+						</Button>
 					</fieldset>
 				</form>
 				<p aria-live="polite" class="mt-4 min-h-6 text-sm">{previewMessage}</p>
