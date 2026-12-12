@@ -86,6 +86,13 @@
 				<Button href={resolve('/availability')} class="mt-6 min-h-12 px-6 text-base">
 					空き状況を調べる <ArrowRight aria-hidden="true" />
 				</Button>
+				<Button
+					href={resolve('/reservations')}
+					class="mt-3 min-h-12 text-base sm:mt-6"
+					variant="ghost"
+				>
+					決済前の予約を確認
+				</Button>
 			</div>
 			<div
 				class="river-art relative flex aspect-[5/4] items-center justify-center overflow-hidden rounded-[2rem] border border-border bg-secondary"

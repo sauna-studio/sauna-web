@@ -76,10 +76,41 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 		await cart.getByRole('button', { name: '支払い待ちの予約を作成' }).click();
 		await expect(cart).toContainText('支払い待ちの予約を作成しました。');
 		await expect(cart).toContainText('まだ予約は確定していません');
-		await cart.getByRole('button', { name: '予約を取り消す' }).click();
-		await page.getByRole('button', { name: '取消を確定' }).click();
-		await expect(page.getByText(/仮押さえを解除しました/)).toBeVisible();
-		expect(statuses).toEqual([200, 200, 200, 204]);
+		expect(statuses).toEqual([200, 200, 200]);
+		// A fresh tab shares the session cookie without inheriting the cart.
+		const history = await context.newPage();
+		history.setDefaultTimeout(6500);
+		const reads: number[] = [];
+		history.on('response', (response) => {
+			if (new URL(response.url()).pathname.startsWith('/booking/api/'))
+				reads.push(response.status());
+		});
+		try {
+			await history.goto('/reservations');
+			expect(await history.evaluate(() => sessionStorage.getItem('sauna.cart.v1') === null)).toBe(
+				true
+			);
+			await history.getByLabel('施設ID').fill(facilityID);
+			const submit = history.getByRole('button', { name: '予約を表示' });
+			await submit.click();
+			await history.getByRole('button', { name: /支払い待ち.*明細を見る/ }).click();
+			const detail = history.getByRole('region', { name: '予約の明細' });
+			await expect(detail).toContainText(tent);
+			await expect(detail).toContainText(sauna);
+			await expect(detail).toContainText('3,200円');
+			await expect(detail).toContainText('500円 × 4');
+			await expect(detail).toContainText('200円 × 6');
+			await detail.getByRole('button', { name: '予約を取り消す' }).click();
+			await detail.getByRole('button', { name: '取消を確定' }).click();
+			await expect(history.getByText(/予約を取り消しました/)).toBeVisible();
+			await submit.click();
+			await history.getByRole('button', { name: /取消済み.*明細を見る/ }).click();
+			await expect(detail).toContainText('この予約は取り消されました');
+			await expect(detail.getByRole('button', { name: '予約を取り消す' })).toHaveCount(0);
+			expect(reads).toEqual([200, 200, 204, 200, 200]);
+		} finally {
+			await history.close();
+		}
 		await page.goto('/auth');
 		await page.getByRole('button', { name: 'ログアウト', exact: true }).click();
 		await expect(page.getByTestId('session-status')).toHaveText('ログインしていません。');

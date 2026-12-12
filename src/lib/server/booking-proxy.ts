@@ -3,6 +3,8 @@ import {
 	holdSchema,
 	quoteRequestSchema,
 	quoteSchema,
+	reservationDetailSchema,
+	reservationPageSchema,
 	reservationSchema
 } from '#lib/booking/schemas.js';
 import { authOrigin } from './auth-proxy.js';
@@ -21,6 +23,14 @@ const operations = {
 	'inventory-holds': { input: z.strictObject({ quoteID: guid }), output: holdSchema },
 	reservations: { input: z.strictObject({ holdID: guid }), output: reservationSchema }
 };
+const pageQuery = z.strictObject({
+	scope: z.literal('before_checkout'),
+	limit: z
+		.string()
+		.regex(/^(?:[1-9]|1[0-9]|20)$/)
+		.optional(),
+	before: guid.optional()
+});
 
 function failure(status: number) {
 	return Response.json(
@@ -29,10 +39,55 @@ function failure(status: number) {
 	);
 }
 
-function route(path: string) {
+function reservationRead(url: URL, facilityID: string, reservationID?: string) {
+	if (reservationID) {
+		if (url.search !== '?scope=before_checkout') return null;
+		return {
+			input: null,
+			output: reservationDetailSchema.refine(
+				({ reservation }) =>
+					reservation.facilityID.toLowerCase() === facilityID.toLowerCase() &&
+					reservation.reservationID.toLowerCase() === reservationID.toLowerCase()
+			)
+		};
+	}
+	if (url.search.length > 128) return null;
+	const params = url.searchParams;
+	// Reject encoded aliases, empty components and duplicates before converting to an object.
+	if (url.search !== '?' + params.toString() || new Set(params.keys()).size !== params.size)
+		return null;
+	const query = pageQuery.safeParse(Object.fromEntries(params));
+	if (!query.success) return null;
+	const limit = Number(query.data.limit ?? 10);
+	const before = query.data.before?.toLowerCase();
+	return {
+		input: null,
+		output: reservationPageSchema.refine(
+			({ reservations, nextBefore }) =>
+				reservations.length <= limit &&
+				(!nextBefore || reservations.length === limit) &&
+				reservations.every(
+					(row) =>
+						row.facilityID.toLowerCase() === facilityID.toLowerCase() &&
+						row.reservationID.toLowerCase() !== before
+				)
+		)
+	};
+}
+
+function route(method: string, url: URL, path: string) {
 	const parts = path.split('/');
-	const [prefix, facilityID, resource, holdID, cancel] = parts;
+	const [prefix, facilityID, resource, id, cancel] = parts;
 	if (prefix !== 'facilities' || !guid.safeParse(facilityID).success) return null;
+	if (method === 'GET') {
+		if (
+			resource !== 'reservations' ||
+			!(parts.length === 3 || (parts.length === 4 && guid.safeParse(id).success))
+		)
+			return null;
+		return { facilityID, resource, operation: reservationRead(url, facilityID, id) };
+	}
+	if (method !== 'POST' || url.search) return null;
 	if (
 		parts.length === 3 &&
 		(resource === 'cart-quotes' || resource === 'inventory-holds' || resource === 'reservations')
@@ -41,7 +96,7 @@ function route(path: string) {
 	if (
 		parts.length === 5 &&
 		resource === 'inventory-holds' &&
-		guid.safeParse(holdID).success &&
+		guid.safeParse(id).success &&
 		cancel === 'cancel'
 	)
 		return { facilityID, resource: 'cancel', operation: null };
@@ -62,19 +117,29 @@ export async function proxyBooking(
 	path: string,
 	fetcher: typeof fetch = fetch
 ): Promise<Response> {
-	const target = route(path);
+	const target = route(request.method, url, path);
+	const read = request.method === 'GET';
 	const input = request.headers;
 	if (
 		!target ||
-		request.method !== 'POST' ||
 		url.origin !== authOrigin ||
 		input.get('Host') !== new URL(authOrigin).host ||
-		url.search ||
 		url.pathname !== `/booking/api/${path}`
 	)
 		return failure(404);
-	if (input.get('Origin') !== authOrigin || input.get('Sec-Fetch-Site') !== 'same-origin')
+	const origin = input.get('Origin');
+	if (
+		input.get('Sec-Fetch-Site') !== 'same-origin' ||
+		(origin !== authOrigin && !(read && origin === null))
+	)
 		return failure(403);
+	if (read) {
+		// Same-origin GET fetches may omit Origin. Navigation and subresources are not API clients.
+		const mode = input.get('Sec-Fetch-Mode');
+		if ((mode !== 'same-origin' && mode !== 'cors') || input.get('Sec-Fetch-Dest') !== 'empty')
+			return failure(403);
+		if (!target.operation) return failure(400);
+	}
 
 	const sessions = (input.get('Cookie') ?? '')
 		.split(';')
@@ -83,9 +148,12 @@ export async function proxyBooking(
 	if (!sessions.length) return failure(401);
 	if (sessions.length !== 1 || !token.test(sessions[0].slice(cookieName.length + 1)))
 		return failure(400);
-	const csrf = input.get('X-Sauna-CSRF');
-	if (!csrf || !token.test(csrf)) return failure(403);
-	const headers = new Headers({ Origin: authOrigin, Cookie: sessions[0], 'X-Sauna-CSRF': csrf });
+	const headers = new Headers({ Origin: authOrigin, Cookie: sessions[0] });
+	if (!read) {
+		const csrf = input.get('X-Sauna-CSRF');
+		if (!csrf || !token.test(csrf)) return failure(403);
+		headers.set('X-Sauna-CSRF', csrf);
+	}
 	const key = input.get('Idempotency-Key');
 	if (target.resource === 'inventory-holds') {
 		if (!key || !guid.safeParse(key).success) return failure(400);
@@ -96,6 +164,9 @@ export async function proxyBooking(
 	if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > bodyLimit))
 		return failure(413);
 	if (input.has('Content-Encoding')) return failure(400);
+	if (read && ((declared !== null && declared !== '0') || input.has('Transfer-Encoding')))
+		return failure(400);
+	const upstreamURL = `http://127.0.0.1:8080/${path}${url.search}`;
 	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
 	let body: Uint8Array;
 	try {
@@ -104,7 +175,7 @@ export async function proxyBooking(
 	} catch {
 		return failure(signal.aborted ? 503 : 413);
 	}
-	if (target.operation) {
+	if (target.operation?.input) {
 		if (!jsonType(input)) return failure(400);
 		try {
 			if (!target.operation.input.safeParse(decode(body)).success) return failure(400);
@@ -115,8 +186,8 @@ export async function proxyBooking(
 	} else if (body.length) return failure(400);
 
 	try {
-		const upstream = await fetcher(`http://127.0.0.1:8080/${path}`, {
-			method: 'POST',
+		const upstream = await fetcher(upstreamURL, {
+			method: request.method,
 			headers,
 			// Re-encoding would hide duplicate keys from the API's strict decoder.
 			body: body.length ? new Uint8Array(body).buffer : undefined,
@@ -139,7 +210,11 @@ export async function proxyBooking(
 		const result = target.operation.output.safeParse(
 			decode(await boundedBody(upstream.body, signal))
 		);
-		if (!result.success || result.data.facilityID.toLowerCase() !== target.facilityID.toLowerCase())
+		if (
+			!result.success ||
+			('facilityID' in result.data &&
+				result.data.facilityID.toLowerCase() !== target.facilityID.toLowerCase())
+		)
 			return failure(503);
 		return Response.json(result.data, { headers: responseHeaders });
 	} catch {

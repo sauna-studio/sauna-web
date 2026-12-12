@@ -519,13 +519,37 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * List the customer's reservations in one facility
+         * @description Only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. Reading does not release inventory. Newest first by creation time and ID. Use nextBefore for the following page.
+         */
+        get: operations["listCustomerReservations"];
         put?: never;
         /**
          * Create one pending reservation for the customer's entire hold
          * @description The hold identifies the request. Retrying an active, unpaid reservation before payment starts returns the same reservation, prices and original hold deadline. The server uses the prices verified at allocation even if the quote has since expired. This operation cannot start payment or confirm a reservation. Query parameters and unknown or duplicate JSON keys are rejected.
          */
         post: operations["createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/reservations/{reservationID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read an owned reservation and its saved line items
+         * @description Only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. Reading does not release inventory. Saved names, periods, quantities and prices in the original order.
+         */
+        get: operations["getCustomerReservation"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -585,6 +609,42 @@ export interface components {
             reservationID: string;
             checkoutURL: string;
             expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+        };
+        ReservationPage: {
+            reservations: components["schemas"]["ReservationSummary"][];
+            /** Format: uuid */
+            nextBefore?: string;
+        };
+        ReservationSummary: {
+            /** Format: uuid */
+            reservationID: string;
+            /** Format: uuid */
+            facilityID: string;
+            /** Format: uuid */
+            holdID: string;
+            /** @enum {string} */
+            status: "pending_payment" | "cancelled" | "expired";
+            /** @enum {string} */
+            paymentStatus: "not_started";
+            createdAt: components["schemas"]["InventoryHoldTimestamp"];
+            expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+            currency: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+        };
+        ReservationDetail: {
+            reservation: components["schemas"]["ReservationSummary"];
+            items: components["schemas"]["ReservationLine"][];
+        };
+        ReservationLine: {
+            /** Format: uuid */
+            productID: string;
+            productName: string;
+            startsAt: components["schemas"]["InventoryHoldTimestamp"];
+            endsAt: components["schemas"]["InventoryHoldTimestamp"];
+            /** @description Billing units saved at reservation creation. */
+            quantity: number;
+            unitPriceMinor: components["schemas"]["CartAmountMinor"];
+            totalMinor: components["schemas"]["CartAmountMinor"];
         };
         ReservationRequest: {
             /** Format: uuid */
@@ -2363,6 +2423,42 @@ export interface operations {
             503: components["responses"]["LocalFacilityUnavailable"];
         };
     };
+    listCustomerReservations: {
+        parameters: {
+            query: {
+                scope: "before_checkout";
+                limit?: number;
+                /** @description Last ID on the previous page. A missing or no longer eligible anchor returns 404. */
+                before?: string;
+            };
+            header: {
+                Origin: "http://localhost:5173";
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested snapshot for this customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationPage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
     createReservation: {
         parameters: {
             query?: never;
@@ -2403,6 +2499,40 @@ export interface operations {
                     "application/problem+json": components["schemas"]["InventoryHoldConflict"];
                 };
             };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    getCustomerReservation: {
+        parameters: {
+            query: {
+                scope: "before_checkout";
+            };
+            header: {
+                Origin: "http://localhost:5173";
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The requested snapshot for this customer. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReservationDetail"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
             413: components["responses"]["LocalFacilityTooLarge"];
             429: components["responses"]["LocalFacilityRateLimited"];
             503: components["responses"]["LocalFacilityUnavailable"];
