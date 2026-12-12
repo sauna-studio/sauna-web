@@ -15,7 +15,7 @@ const offers: {
 	{ kind: 'private_sauna', name: '森の棟', capacity: 4, status: null, remaining: 0 },
 	{ kind: 'shared_sauna', name: '共用の間', capacity: 6, status: 'sold_out', remaining: 2 },
 	{ kind: 'day_tent', name: '川辺のテント', capacity: 4, status: 'available', remaining: 1 },
-	{ kind: 'overnight_tent', name: '林間テント', capacity: 4, status: 'available', remaining: 1 }
+	{ kind: 'overnight_tent', name: '林間テント', capacity: 4, status: 'available', remaining: 2 }
 ];
 
 function catalog(facilityID: string): Product[] {

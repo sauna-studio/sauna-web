@@ -144,14 +144,23 @@ export class BookingCart {
 		this.cart = next;
 	}
 
-	add(search: Search, product: Product, tents: number) {
+	add(search: Search, product: Product, tents: number, remaining: number) {
 		if (this.locked || this.busy || this.retryLoad) return;
-		const result = addItem(this.cart, search, product, tents);
+		const result = addItem(this.cart, search, product, tents, remaining);
 		if (typeof result === 'string') {
 			this.notice = result;
 			return;
 		}
-		this.edit(result, product.name + 'を追加しました。');
+		if (result === this.cart) return;
+		const edited = this.cart?.items.length === result.items.length;
+		const notice = edited
+			? product.name +
+				'を' +
+				tents +
+				'張に変更しました。' +
+				(this.progress ? '見積もりを取り直してください。' : '')
+			: product.name + 'を追加しました。';
+		this.edit(result, notice);
 	}
 	remove(index: number) {
 		if (!this.cart || this.locked || this.busy) return;
@@ -168,9 +177,13 @@ export class BookingCart {
 
 	async act(action: Action) {
 		if (!this.cart || this.busy || this.retryLoad) return;
-		const cart = this.cart;
-		const before = this.progress;
 		const signal = this.controller.signal;
+		await this.perform(action, this.cart, signal);
+		return !signal.aborted;
+	}
+
+	private async perform(action: Action, cart: Cart, signal: AbortSignal) {
+		const before = this.progress;
 		this.notice = '';
 		this.login = false;
 		this.busy = true;

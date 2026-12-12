@@ -61,6 +61,98 @@ async function setup(page: Page) {
 	return { cart, click, user };
 }
 
+test('editing a tent count invalidates the old quote and requires a fresh server price', async ({
+	page
+}) => {
+	const { cart, click } = await setup(page);
+	const count = page.getByRole('spinbutton', { name: /張数/ });
+	const change = page.getByRole('button', { name: '張数を変更' });
+	const getQuote = cart.getByRole('button', { name: '見積もりを取得' });
+	const holdButton = cart.getByRole('button', { name: '仮押さえする' });
+	let quotes = 0;
+	await page.route('**/booking/api/**', (route) => {
+		expect(route.request().url()).toMatch(/\/cart-quotes$/);
+		const tents = ++quotes;
+		expect(route.request().postDataJSON()).toEqual({ people: 4, items: [{ ...item, tents }] });
+		if (tents === 1) return route.fulfill({ json: quote });
+		return route.fulfill({
+			json: {
+				...quote,
+				quoteID: 'cccccccc-0000-4000-8000-000000000004',
+				totalMinor: '2700',
+				items: [
+					{ ...quote.items[0], tents, units: '2', unitPriceMinor: '1350', totalMinor: '2700' }
+				]
+			}
+		});
+	});
+	await click('見積もりを取得');
+	await expect(cart).toContainText('1,200円');
+	await expect(count).toHaveValue('1');
+	await expect(change).toBeDisabled();
+	await count.fill('3');
+	await count.press('Enter');
+	await expect(cart).toContainText('1,200円');
+	await expect(holdButton).toBeEnabled();
+	await count.fill('2');
+	await change.press('Enter');
+	await expect(cart).toContainText('見積もりを取り直してください');
+	await expect(cart.getByRole('listitem')).toHaveCount(1);
+	await expect(cart).toContainText('2張');
+	await expect(cart).not.toContainText('1,200円');
+	await expect(cart).not.toContainText('見積もり期限');
+	await expect(holdButton).toHaveCount(0);
+	await expect(getQuote).toBeEnabled();
+	await page.reload();
+	await expect(count).toHaveValue('2');
+	await expect(change).toBeDisabled();
+	await expect(holdButton).toHaveCount(0);
+	expect(quotes).toBe(1);
+	await getQuote.press('Enter');
+	await expect(cart).toContainText('1,350円 × 2張泊');
+	await expect(cart).toContainText('2,700円');
+	await expect(holdButton).toBeEnabled();
+	expect(quotes).toBe(2);
+});
+
+test('a failed edit does not replace a saved quote with an unsaved selection', async ({ page }) => {
+	const { cart, click } = await setup(page);
+	await page.route('**/booking/api/**', (route) => route.fulfill({ json: quote }));
+	await click('見積もりを取得');
+	await expect(cart).toContainText('1,200円');
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('Storage full', 'QuotaExceededError');
+		};
+	});
+	await page.getByRole('spinbutton', { name: /張数/ }).fill('2');
+	await page.getByRole('button', { name: '張数を変更' }).click();
+	await expect(cart).toContainText('カートを保存できません');
+	await expect(cart).toContainText('1張');
+	await expect(cart).toContainText('1,200円');
+	await page.reload();
+	await expect(page.getByRole('spinbutton', { name: /張数/ })).toHaveValue('1');
+	await expect(cart).toContainText('1,200円');
+});
+
+test('a delayed quote leaves keyboard focus where the customer moved it', async ({ page }) => {
+	const { cart } = await setup(page);
+	const response = Promise.withResolvers<void>();
+	await page.route('**/booking/api/**', async (route) => {
+		await response.promise;
+		await route.fulfill({ json: quote });
+	});
+	const request = page.waitForRequest('**/cart-quotes');
+	await cart.getByRole('button', { name: '見積もりを取得' }).press('Enter');
+	await request;
+	await expect(page.getByRole('spinbutton', { name: /張数/ })).toBeDisabled();
+	const field = page.getByLabel('施設ID');
+	await field.focus();
+	response.resolve();
+	await expect(cart).toContainText('1,200円');
+	await expect(field).toBeFocused();
+});
+
 test('lost replies survive reload and quote expiry without repeating a mutation automatically', async ({
 	page
 }) => {
@@ -99,11 +191,21 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 		if (++cancellations === 1) return route.abort();
 		return route.fulfill({ status: 204 });
 	});
-	await click('見積もりを取得');
+	const result = cart.getByRole('status');
+	const next = async (name: string) => {
+		await expect(result).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(cart.getByRole('button', { name, exact: true })).toBeFocused();
+		await page.keyboard.press('Enter');
+	};
+	await cart.getByRole('button', { name: '見積もりを取得' }).press('Enter');
 	await expect(cart).toContainText('在庫を確保していません');
-	await expect(cart).toContainText('2029-01-01 09:10:00');
-	await click('仮押さえする');
+	await expect(result).toHaveAccessibleName(/合計.*1,200円.*見積もり期限 2029-01-01 09:10:00/);
+	await expect(result).toHaveAccessibleDescription(/在庫を確保していません/);
+	await next('仮押さえする');
 	await expect(cart).toContainText('処理結果を確認できません');
+	await expect(result).toBeFocused();
+	await expect(result).toHaveAccessibleDescription(/処理結果を確認できません.*再試行できます/);
 	expect(
 		await page.evaluate(
 			(values) => {
@@ -119,15 +221,21 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	await page.reload();
 	await expect(cart).toContainText('前回の操作');
 	expect(holds).toBe(1);
-	await click('仮押さえを再試行');
-	await expect(cart).toContainText('仮押さえ期限 2029-01-01 09:16:00');
-	await expect(page.getByRole('button', { name: 'カートに追加' })).toBeDisabled();
-	await click('支払い待ちの予約を作成');
+	await cart.getByRole('button', { name: '仮押さえを再試行' }).press('Enter');
+	await expect(result).toHaveAccessibleName(/合計.*1,200円.*仮押さえ期限 2029-01-01 09:16:00/);
+	await expect(page.getByRole('button', { name: '張数を変更' })).toBeDisabled();
+	await expect(page.getByRole('spinbutton', { name: /張数/ })).toBeDisabled();
+	await next('支払い待ちの予約を作成');
 	await expect(cart).toContainText('処理結果を確認できません');
+	await expect(result).toBeFocused();
 	await expect(cart).not.toContainText('作成しました');
 	await page.reload();
-	await click('予約作成を再試行');
+	await cart.getByRole('button', { name: '予約作成を再試行' }).press('Enter');
 	await expect(cart).toContainText('まだ予約は確定していません');
+	await expect(result).toHaveAccessibleDescription(/まだ予約は確定していません/);
+	await expect(result).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(cart.getByRole('link', { name: '決済前の予約を確認' })).toBeFocused();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
 		true
 	);
