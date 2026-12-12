@@ -42,3 +42,20 @@ With the updated host API and real PostgreSQL18 on Apple container, the separate
 Bun 1.4.4 still reports Request.credentials as include for a same-origin constructor input. The temporary unit-test input probe is tracked at https://github.com/sauna-studio/sauna-web/issues/13; this is separate from the real browser/BFF result and does not relax credentials policy. API workaround trackers #47–#51 remain open. Latest-head GitHub Codex/CI and API PR54 merge are separate gates, not implied by local checks.
 
 Follow-up session-change guard: after a failed management attempt, re-read the session and discard cached account/intent/list state if its user ID or CSRF no longer matches. This detects another-tab re-login when revalidation occurs, not an idle cross-tab synchronization service. Independent Review/Security approved the fail-closed comparison. Updated check/lint/unit/build passed, and synthetic desktop/mobile E2E increased to 22 successful cases per repository. The crypto/BFF success flow was unchanged; the real-auth suites had also been rerun against API runtime44c4d1a and passed two cases per profile.
+
+## Keyboard cancellation before checkout (Web #56, 2026-12-13)
+
+Playwright ran against local synthetic responses in Chromium 159.0.8154.6 at desktop and emulated mobile widths. In the cart and reservation details, pressing Enter on the cancellation action moves focus to 「戻る」. Enter returns to the original action without sending a cancellation. Tab from 「戻る」 moves to the explicit confirmation. After confirmation, focus moves to the result unless the user has moved elsewhere. The cart test covers a lost reply followed by an explicit retry. The reservation test verifies a single cancellation.
+
+Measured foreground and background colors from computed styles in desktop Chromium with the local fixtures. The ratios below apply to these elements and states only.
+
+| Element and state | Contrast ratio |
+| --- | ---: |
+| Reservation details link text | 10.74:1 |
+| Facility ID placeholder | 7.14:1 |
+| Facility ID field border against its background | 3.34:1 |
+| Focus outline on 「戻る」 in reservation details | 10.74:1 |
+| Reservation list submit button text on hover | 4.78:1 |
+| Availability search button text on hover, light / dark | 4.78:1 / 5.45:1 |
+
+This check does not cover Safari, Firefox, physical devices, assistive technologies, forced colors, admin clients or payments. Cross-client accessibility remains open in [Web #7](https://github.com/sauna-studio/sauna-web/issues/7).

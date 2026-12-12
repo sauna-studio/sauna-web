@@ -84,9 +84,12 @@ test('a customer can review exact charges and confirm cancellation without persi
 	page
 }) => {
 	const { show, open, cancel, confirm, writes } = await visit(page);
-	await show.click();
+	await show.press('Enter');
 	await expect(open).toContainText('支払い待ち');
-	await open.click();
+	await expect(page.locator('#results')).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(open).toBeFocused();
+	await page.keyboard.press('Enter');
 	const panel = page.getByRole('region', { name: '予約の明細' });
 	await expect(panel).toContainText('2031-05-01 15:00 〜 2031-05-03 10:00');
 	await expect(panel).toContainText('200円 × 6');
@@ -97,12 +100,25 @@ test('a customer can review exact charges and confirm cancellation without persi
 		true
 	);
 	expect(page.url().includes(reservationID)).toBe(false);
-	await cancel.click();
-	await page.getByRole('button', { name: '戻る', exact: true }).click();
+	const back = panel.getByRole('button', { name: '戻る', exact: true });
+	await expect(panel).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(panel.getByRole('button', { name: '一覧に戻る' })).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(cancel).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(back).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(cancel).toBeFocused();
 	expect(writes()).toBe(0);
-	await cancel.click();
-	await confirm.click();
+	await page.keyboard.press('Enter');
+	await expect(back).toBeFocused();
+	await page.keyboard.press('Tab');
+	await expect(confirm).toBeFocused();
+	expect(writes()).toBe(0);
+	await page.keyboard.press('Enter');
 	await expect(page.getByText(/予約を取り消しました/)).toBeVisible();
+	await expect(page.locator('#notice')).toBeFocused();
 	await show.click();
 	await expect(open).toContainText('取消済み');
 	await open.click();

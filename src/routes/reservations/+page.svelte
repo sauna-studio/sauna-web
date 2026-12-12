@@ -34,7 +34,14 @@
 	async function show(action: Parameters<Reservations['run']>[0]) {
 		await history.run(action);
 		await tick();
+		if (action.type === 'cancel' && document.activeElement !== document.body) return;
 		if (!document.hidden) document.getElementById(history.notice ? 'notice' : 'results')?.focus();
+	}
+	async function setConfirmation(target: Summary | null) {
+		history.confirming = target;
+		await tick();
+		if (!document.hidden)
+			document.getElementById(target ? 'keep-booking' : 'cancel-booking')?.focus();
 	}
 	async function back() {
 		history.detail = null;
@@ -48,7 +55,7 @@
 <svelte:head>
 	<title>決済前の予約 | Sauna Studio</title><meta name="robots" content="noindex" />
 </svelte:head>
-<div class="min-h-screen bg-background text-foreground">
+<div class="booking-page min-h-screen bg-background text-foreground">
 	<a class="skip-link" href="#main">本文へ移動</a>
 	<header
 		class="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-5 py-5 sm:px-10"
@@ -83,7 +90,7 @@
 			<label class="grid min-w-0 grow basis-72 gap-2 text-sm font-semibold">
 				施設ID
 				<input
-					class="min-h-12 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base font-normal"
+					class="min-h-12 w-full min-w-0 rounded-xl border border-input bg-background px-3 text-base font-normal placeholder:text-muted-foreground"
 					autocomplete="off"
 					autocapitalize="none"
 					spellcheck="false"
@@ -183,13 +190,17 @@
 								<p>予約は未確定です。ここでは決済できません。</p>
 								{#if history.confirming === selected}
 									{@const target = selected}
-									<p class="mt-5 font-semibold">この予約の明細をすべて取り消しますか？</p>
+									<p id="cancel-question" class="mt-5 font-semibold">
+										この予約の明細をすべて取り消しますか？
+									</p>
 									<div class="mt-3 grid grid-cols-2 gap-3">
 										<Button
 											class="min-h-12"
 											variant="outline"
 											disabled={history.busy}
-											onclick={() => (history.confirming = null)}
+											id="keep-booking"
+											aria-describedby="cancel-question"
+											onclick={() => setConfirmation(null)}
 										>
 											戻る
 										</Button>
@@ -206,7 +217,8 @@
 										class="mt-4 min-h-12 w-full"
 										variant="outline"
 										disabled={history.busy}
-										onclick={() => (history.confirming = selected ?? null)}
+										id="cancel-booking"
+										onclick={() => setConfirmation(selected ?? null)}
 									>
 										予約を取り消す
 									</Button>
@@ -255,7 +267,9 @@
 												<strong class="min-w-0 text-lg wrap-anywhere tabular-nums">
 													{money(item.totalMinor, item.currency)}
 												</strong>
-												<span class="text-sm text-primary">明細を見る</span>
+												<span class="text-sm font-medium underline underline-offset-4">
+													明細を見る
+												</span>
 											</span>
 										</span>
 										<ChevronRight class="size-5 shrink-0" aria-hidden="true" />
