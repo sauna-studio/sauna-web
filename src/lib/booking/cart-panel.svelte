@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { tick } from 'svelte';
 	import { resolve } from '$app/paths';
 	import {
 		ShoppingBag,
@@ -20,6 +21,22 @@
 	let quote = $derived(progress?.quote);
 	let stage = $derived(progress?.stage);
 	let held = $derived(progress && 'hold' in progress);
+	async function setConfirmation(target: BookingCart['progress']) {
+		confirming = target;
+		await tick();
+		if (!document.hidden) document.getElementById(target ? 'keep-cart' : 'cancel-cart')?.focus();
+	}
+
+	async function cancel() {
+		if (!confirming || confirming !== booking.progress || booking.busy) return;
+		confirming = null;
+		await booking.act('cancel');
+		await tick();
+		if (!document.hidden && document.activeElement === document.body && booking.notice) {
+			document.getElementById('cart')?.focus();
+		}
+	}
+
 	const units = {
 		private_sauna: '枠',
 		shared_sauna: '人枠',
@@ -189,21 +206,20 @@
 					/>
 				</Button>
 			{:else if confirming === progress}
-				<p class="text-sm">すべての明細を取り消し、確保している在庫を戻しますか？</p>
+				<p id="cart-cancel-question" class="text-sm">
+					すべての明細を取り消し、確保している在庫を戻しますか？
+				</p>
 				<div class="grid grid-cols-2 gap-2">
-					<Button class="min-h-12" variant="outline" onclick={() => (confirming = null)}>
-						戻る
-					</Button>
 					<Button
 						class="min-h-12"
-						disabled={booking.busy}
-						onclick={() => {
-							confirming = null;
-							void booking.act('cancel');
-						}}
+						variant="outline"
+						id="keep-cart"
+						aria-describedby="cart-cancel-question"
+						onclick={() => setConfirmation(null)}
 					>
-						取消を確定
+						戻る
 					</Button>
+					<Button class="min-h-12" disabled={booking.busy} onclick={cancel}>取消を確定</Button>
 				</div>
 			{:else}
 				{#if (stage === 'held' || stage === 'reserving') && !booking.expired}
@@ -219,7 +235,8 @@
 					class="min-h-12 rounded-xl"
 					variant="outline"
 					disabled={booking.busy}
-					onclick={() => (confirming = progress)}
+					id="cancel-cart"
+					onclick={() => setConfirmation(progress)}
 				>
 					{stage === 'held'
 						? '仮押さえを解除'

@@ -164,6 +164,20 @@
 	--input: #74808d;
 	--ring: #ff6619;
 }
+.booking-page:not(.dark) {
+	--input: #847867;
+}
+.booking-page :focus-visible {
+	outline: 3px solid var(--foreground);
+	outline-offset: 3px;
+}
+@media (hover: hover) {
+	.booking-page [data-slot='button'].bg-primary:hover {
+		background-color: var(--primary);
+		text-decoration: underline;
+		text-underline-offset: 0.25em;
+	}
+}
 .skip-link {
 	position: absolute;
 	top: -100px;

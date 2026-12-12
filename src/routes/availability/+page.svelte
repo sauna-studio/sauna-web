@@ -46,7 +46,7 @@
 	<meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class:dark class="app-shell min-h-screen bg-background text-foreground">
+<div class:dark class="app-shell booking-page min-h-screen bg-background text-foreground">
 	<a class="skip-link" href="#main">本文へ移動</a>
 	<header class="mx-auto flex max-w-6xl items-center justify-between px-5 py-5 sm:px-10">
 		<a
@@ -375,10 +375,6 @@
 	input[aria-invalid='true'] {
 		border-color: var(--primary);
 		outline: 1px solid var(--primary);
-	}
-	:focus-visible {
-		outline: 3px solid var(--foreground);
-		outline-offset: 3px;
 	}
 	@media (max-width: 420px) {
 		.choice {
