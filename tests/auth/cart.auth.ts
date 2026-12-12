@@ -9,7 +9,7 @@ test.skip(
 	'Requires the disposable cart fixture'
 );
 
-test('customer quotes, holds and cancels a two-night stay with a next-day sauna', async ({
+test('customer changes tent count, requotes, holds and cancels a two-night stay with a next-day sauna', async ({
 	context,
 	page,
 	baseURL
@@ -45,6 +45,10 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 			automaticPresenceSimulation: true
 		}
 	});
+	let requests = 0;
+	page.on('request', (request) => {
+		if (new URL(request.url()).pathname.startsWith('/booking/api/')) requests++;
+	});
 	const statuses: number[] = [];
 	page.on('response', (response) => {
 		if (new URL(response.url()).pathname.startsWith('/booking/api/'))
@@ -62,7 +66,7 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 
 		await page.goto(`/availability?facilityID=${facilityID}`);
 		await findVisit(true);
-		await results.getByLabel('張数').fill('2');
+		await results.getByLabel('張数').fill('1');
 		await results.getByRole('button', { name: 'カートに追加' }).click();
 		await expect(cart).toContainText(tent);
 		await findVisit(false);
@@ -70,13 +74,43 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 		await expect(cart).toContainText(sauna);
 		await expect(cart).toContainText(tent);
 
-		await cart.getByRole('button', { name: '見積もりを取得' }).click();
+		const quote = cart.getByRole('button', { name: '見積もりを取得' });
+		const hold = cart.getByRole('button', { name: '仮押さえする' });
+		await quote.click();
+		const tentLine = cart.getByRole('listitem').filter({ hasText: tent });
+		const saunaLine = cart.getByRole('listitem').filter({ hasText: sauna });
+		await expect(tentLine).toContainText('500円 × 2張泊');
+		await expect(saunaLine).toContainText('200円 × 6人枠');
+		await expect(cart).toContainText('2,200円');
+		await expect(hold).toBeEnabled();
+
+		await findVisit(true);
+		const count = results.getByLabel('張数');
+		await expect(count).toHaveValue('1');
+		await count.fill('2');
+		await results.getByRole('button', { name: '張数を変更' }).press('Enter');
+		await expect(cart).toContainText('見積もりを取り直してください');
+		await expect(cart).not.toContainText('2,200円');
+		await expect(cart).not.toContainText('見積もり期限');
+		await expect(hold).toHaveCount(0);
+		expect(requests).toBe(1);
+		await page.reload();
+		await expect(cart.getByRole('listitem')).toHaveCount(2);
+		await expect(cart).toContainText('2張');
+		await expect(cart).toContainText(sauna);
+		await expect(hold).toHaveCount(0);
+		expect(requests).toBe(1);
+
+		await quote.click();
+		await expect(tentLine).toContainText('500円 × 4張泊');
+		await expect(saunaLine).toContainText('200円 × 6人枠');
 		await expect(cart).toContainText('3,200円');
-		await cart.getByRole('button', { name: '仮押さえする' }).click();
+		await hold.click();
 		await cart.getByRole('button', { name: '支払い待ちの予約を作成' }).click();
 		await expect(cart).toContainText('支払い待ちの予約を作成しました。');
 		await expect(cart).toContainText('まだ予約は確定していません');
-		expect(statuses).toEqual([200, 200, 200]);
+		expect(requests).toBe(4);
+		expect(statuses).toEqual([200, 200, 200, 200]);
 		// A fresh tab shares the session cookie without inheriting the cart.
 		const history = await context.newPage();
 		history.setDefaultTimeout(6500);
@@ -95,11 +129,11 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 			await submit.click();
 			await history.getByRole('button', { name: /支払い待ち.*明細を見る/ }).click();
 			const detail = history.getByRole('region', { name: '予約の明細' });
-			await expect(detail).toContainText(tent);
-			await expect(detail).toContainText(sauna);
+			const lines = detail.getByRole('listitem');
+			await expect(lines).toHaveCount(2);
+			await expect(lines.filter({ hasText: tent })).toContainText('500円 × 4（課金数量）');
+			await expect(lines.filter({ hasText: sauna })).toContainText('200円 × 6（課金数量）');
 			await expect(detail).toContainText('3,200円');
-			await expect(detail).toContainText('500円 × 4');
-			await expect(detail).toContainText('200円 × 6');
 			await detail.getByRole('button', { name: '予約を取り消す' }).click();
 			await detail.getByRole('button', { name: '取消を確定' }).click();
 			await expect(history.getByText(/予約を取り消しました/)).toBeVisible();
