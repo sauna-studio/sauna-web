@@ -4,9 +4,14 @@
 	import { Waves, Search, Moon, Sun, Tent, Flame, Info, CalendarDays } from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { kinds } from '#lib/forms/availability.js';
+	import { BookingCart } from '#lib/booking/controller.svelte.js';
+	import AddItem from '#lib/booking/add-item.svelte';
+	import CartPanel from '#lib/booking/cart-panel.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+	const booking = new BookingCart();
+	onMount(() => booking.mount());
 	let dark = $state(false);
 	let ready = $state(false);
 	const statuses = {
@@ -52,15 +57,22 @@
 			<Waves aria-hidden="true" class="size-6 text-primary" /> Sauna Studio
 		</a>
 		{#if ready}
-			<Button
-				variant="outline"
-				size="icon"
-				class="size-12"
-				aria-label={dark ? 'ライトテーマに切り替え' : 'ダークテーマに切り替え'}
-				onclick={() => (dark = !dark)}
-			>
-				{#if dark}<Sun aria-hidden="true" />{:else}<Moon aria-hidden="true" />{/if}
-			</Button>
+			<div class="flex items-center gap-3">
+				{#if booking.cart}
+					<a href="#cart" class="flex min-h-11 items-center gap-1 text-sm font-semibold">
+						カート ({booking.cart.items.length})
+					</a>
+				{/if}
+				<Button
+					variant="outline"
+					size="icon"
+					class="size-12"
+					aria-label={dark ? 'ライトテーマに切り替え' : 'ダークテーマに切り替え'}
+					onclick={() => (dark = !dark)}
+				>
+					{#if dark}<Sun aria-hidden="true" />{:else}<Moon aria-hidden="true" />{/if}
+				</Button>
+			</div>
 		{/if}
 	</header>
 	<main id="main" class="mx-auto max-w-6xl px-5 pt-5 pb-16 sm:px-10 sm:pt-10">
@@ -201,93 +213,110 @@
 					</Button>
 				</form>
 			</search>
-			<section
-				class="min-w-0 scroll-mt-6 rounded-xl"
-				id="results"
-				aria-labelledby="result-title"
-				tabindex="-1"
-			>
-				<h2 class="text-xl font-semibold" id="result-title">検索結果</h2>
-				{#if data.submitted}
-					<p class="mt-3 text-sm leading-6 text-muted-foreground">
-						{kinds[values.kind]} · {values.people}名<br />{values.date}
-						{values.start} 〜 {overnight ? values.endDate : values.end === '00:00' ? '翌日' : ''}
-						{values.end}（日本時間）
-					</p>
-					<p class="mt-2 text-sm" role="status">
-						{#if !result}検索できませんでした。時間をおいて、もう一度お試しください。
-						{:else if !result.items.length}公開中の商品がありません。施設IDやご利用の種類を確認してください。
-						{:else}{result.truncated ? '先頭の' : ''}{result.items
-								.length}件の商品を表示しています。{/if}
-					</p>
-					{#if result}
-						<ul class="mt-5 grid gap-3">
-							{#each result.items as { product, availability } (product.id)}
-								<li class="rounded-2xl border border-border bg-card p-5">
-									<div class="flex flex-wrap items-center justify-between gap-3">
-										<h3 class="flex min-w-0 items-center gap-2 text-lg font-semibold wrap-anywhere">
-											{#if product.kind.endsWith('tent')}<Tent
-													class="size-5 shrink-0 text-primary"
-													aria-hidden="true"
-												/>{:else}<Flame
-													class="size-5 shrink-0 text-primary"
-													aria-hidden="true"
-												/>{/if}
-											{product.name}
-										</h3>
-										<span
-											class={[
-												'rounded-full px-3 py-1 text-sm font-semibold',
-												availability?.status === 'available'
-													? 'bg-primary text-primary-foreground'
-													: 'bg-secondary'
-											]}
-										>
-											{availability ? statuses[availability.status] : '取得できません'}
-										</span>
-									</div>
-									<p class="mt-4 text-sm leading-6 text-muted-foreground">
-										定員 {product.capacity}名 · 利用時間 {range(
-											product.minimumDurationMinutes,
-											product.maximumDurationMinutes,
-											'分'
-										)}
-										{#if overnight}
-											· {range(product.minimumNights, product.maximumNights, '泊')}{/if}
-									</p>
-									{#if availability}
-										<p class="mt-3 text-lg font-semibold">
-											残り {availability.remaining}{units[product.kind]}
-										</p>
-										{#if availability.status === 'closed'}<p class="mt-2 text-sm">
-												営業日や時間枠、利用条件をご確認ください。
-											</p>
-										{:else if availability.status === 'sold_out' && availability.remaining > 0}<p
-												class="mt-2 text-sm"
-											>
-												ご希望の人数分の空きがありません。
-											</p>{/if}
-									{:else}<p class="mt-3 text-sm">時間をおいて、もう一度検索してください。</p>{/if}
-								</li>
-							{/each}
-						</ul>
-					{/if}
-				{:else}
-					<div class="my-5 rounded-2xl bg-secondary/60 px-5 py-10 text-center">
-						<Waves class="mx-auto mb-5 size-12 text-primary" strokeWidth={1.2} aria-hidden="true" />
-						<p class="text-sm leading-7">
-							検索すると、商品ごとの定員と利用時間、<br
-							/>指定した時間を通して使える残数がわかります。
+			<div class="min-w-0">
+				<section
+					class="min-w-0 scroll-mt-6 rounded-xl"
+					id="results"
+					aria-labelledby="result-title"
+					tabindex="-1"
+				>
+					<h2 class="text-xl font-semibold" id="result-title">検索結果</h2>
+					{#if data.submitted}
+						<p class="mt-3 text-sm leading-6 text-muted-foreground">
+							{kinds[values.kind]} · {values.people}名<br />{values.date}
+							{values.start} 〜 {overnight ? values.endDate : values.end === '00:00' ? '翌日' : ''}
+							{values.end}（日本時間）
 						</p>
-					</div>
-				{/if}
-				<p class="mt-6 flex items-start gap-2 text-sm leading-6 text-muted-foreground">
-					<Info
-						class="mt-1 size-4 shrink-0"
-						aria-hidden="true"
-					/>検索した時点の空き状況です。検索だけでは予約や仮押さえはできません。
-				</p>
-			</section>
+						<p class="mt-2 text-sm" role="status">
+							{#if !result}検索できませんでした。時間をおいて、もう一度お試しください。
+							{:else if !result.items.length}公開中の商品がありません。施設IDやご利用の種類を確認してください。
+							{:else}{result.truncated ? '先頭の' : ''}{result.items
+									.length}件の商品を表示しています。{/if}
+						</p>
+						{#if result}
+							<ul class="mt-5 grid gap-3">
+								{#each result.items as { product, availability } (product.id)}
+									<li class="rounded-2xl border border-border bg-card p-5">
+										<div class="flex flex-wrap items-center justify-between gap-3">
+											<h3
+												class="flex min-w-0 items-center gap-2 text-lg font-semibold wrap-anywhere"
+											>
+												{#if product.kind.endsWith('tent')}<Tent
+														class="size-5 shrink-0 text-primary"
+														aria-hidden="true"
+													/>{:else}<Flame
+														class="size-5 shrink-0 text-primary"
+														aria-hidden="true"
+													/>{/if}
+												{product.name}
+											</h3>
+											<span
+												class={[
+													'rounded-full px-3 py-1 text-sm font-semibold',
+													availability?.status === 'available'
+														? 'bg-primary text-primary-foreground'
+														: 'bg-secondary'
+												]}
+											>
+												{availability ? statuses[availability.status] : '取得できません'}
+											</span>
+										</div>
+										<p class="mt-4 text-sm leading-6 text-muted-foreground">
+											定員 {product.capacity}名 · 利用時間 {range(
+												product.minimumDurationMinutes,
+												product.maximumDurationMinutes,
+												'分'
+											)}
+											{#if overnight}
+												· {range(product.minimumNights, product.maximumNights, '泊')}{/if}
+										</p>
+										{#if availability}
+											<p class="mt-3 text-lg font-semibold">
+												残り {availability.remaining}{units[product.kind]}
+											</p>
+											{#if availability.status === 'closed'}<p class="mt-2 text-sm">
+													営業日や時間枠、利用条件をご確認ください。
+												</p>
+											{:else if availability.status === 'sold_out' && availability.remaining > 0}<p
+													class="mt-2 text-sm"
+												>
+													ご希望の人数分の空きがありません。
+												</p>{/if}
+										{:else}<p class="mt-3 text-sm">時間をおいて、もう一度検索してください。</p>{/if}
+										{#if ready && availability?.status === 'available' && data.query}
+											<AddItem
+												{booking}
+												{product}
+												search={data.query}
+												remaining={availability.remaining}
+											/>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						{/if}
+					{:else}
+						<div class="my-5 rounded-2xl bg-secondary/60 px-5 py-10 text-center">
+							<Waves
+								class="mx-auto mb-5 size-12 text-primary"
+								strokeWidth={1.2}
+								aria-hidden="true"
+							/>
+							<p class="text-sm leading-7">
+								検索すると、商品ごとの定員と利用時間、<br
+								/>指定した時間を通して使える残数がわかります。
+							</p>
+						</div>
+					{/if}
+					<p class="mt-6 flex items-start gap-2 text-sm leading-6 text-muted-foreground">
+						<Info
+							class="mt-1 size-4 shrink-0"
+							aria-hidden="true"
+						/>検索した時点の空き状況です。検索だけでは予約や仮押さえはできません。
+					</p>
+				</section>
+				{#if ready}<CartPanel {booking} />{/if}
+			</div>
 		</div>
 	</main>
 </div>

@@ -11,6 +11,12 @@
 		endSession,
 		type AuthSession
 	} from '#lib/auth/client.js';
+	import { clearCart, hasCart } from '#lib/booking/storage.js';
+	let hasSelection = $state(false);
+	function forgetCart() {
+		clearCart();
+		hasSelection = false;
+	}
 	let session = $state<AuthSession | null>(null);
 	let ready = $state(false);
 	let supported = $state(false);
@@ -21,6 +27,7 @@
 		const expiresAt = session.expiresAtUnixSeconds;
 		const timer = window.setInterval(() => {
 			if (Date.now() >= expiresAt * 1000) {
+				forgetCart();
 				session = null;
 				message = 'セッションの有効期限が切れました。再度ログインしてください。';
 			}
@@ -28,6 +35,7 @@
 		return () => window.clearInterval(timer);
 	});
 	onMount(() => {
+		hasSelection = hasCart();
 		supported = supportsPasskeys();
 		void readSession()
 			.then((value) => {
@@ -60,6 +68,7 @@
 		message = '';
 		try {
 			await endSession(session.csrfToken, all);
+			forgetCart();
 			session = null;
 			message = 'ログアウトしました。';
 		} catch {
@@ -99,11 +108,13 @@
 						{session}
 						bind:busy
 						onChanged={() => {
+							forgetCart();
 							session = null;
 							message =
 								'Passkeyを変更しました。すべてのセッションからログアウトしました。再度ログインしてください。';
 						}}
 						onSessionLost={() => {
+							forgetCart();
 							session = null;
 							message = 'セッションが失効または変更されました。再度ログインしてください。';
 						}}
@@ -126,9 +137,14 @@
 						</Button>
 					</div>
 				{/if}
+				{#if session && hasSelection}
+					<Button class="min-h-12 w-full" href={resolve('/availability') + '#cart'}>
+						予約カートに戻る
+					</Button>
+				{/if}
 				<p role="status" class="text-sm">{message}</p>
 				<p class="text-sm text-muted-foreground">
-					登録後は署名によるログインが必要です。現在はローカル検証用で、予約・決済は利用できません。
+					登録後は署名によるログインが必要です。現在はローカル検証用で、決済・予約確定は利用できません。
 				</p>
 			</Card.Content>
 		</Card.Root>

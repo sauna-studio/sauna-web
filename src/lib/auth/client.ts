@@ -51,7 +51,7 @@ export async function readSession(signal?: AbortSignal): Promise<AuthSession | n
 		params: { header: { Origin: origin } },
 		signal
 	});
-	if (result.response.status === 401) return null;
+	if (result.response.status === 401 || result.response.status === 403) return null;
 	if (!result.response.ok) throw new Error('authentication unavailable');
 	return sessionSchema.parse(result.data);
 }

@@ -81,7 +81,7 @@
 				</p>
 				<Badge variant="secondary" class="mt-7">予約サービスは準備中です</Badge>
 				<p class="mt-3 text-sm leading-6 text-muted-foreground">
-					空き状況を検索できます。予約と決済は準備中です。
+					空き状況を検索し、サウナとテントをまとめて見積もれます。決済・予約確定は準備中です。
 				</p>
 				<Button href={resolve('/availability')} class="mt-6 min-h-12 px-6 text-base">
 					空き状況を調べる <ArrowRight aria-hidden="true" />

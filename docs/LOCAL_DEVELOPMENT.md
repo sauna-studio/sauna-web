@@ -37,7 +37,7 @@ OpenAPI snapshots come from sauna-api/Sources/SaunaAPIContract/openapi.yaml. Reg
 
 ## Scope and review gates
 
-Customers can register and then sign in using a signed assertion; registration alone creates no session. Staff UI denies anonymous enrollment; authenticated users may manage only their own Passkeys. Workspace membership, facility management authorization, booking and payment remain unimplemented. Authentication does not unlock those operations. In-memory session metadata is cleared on expiry.
+Customers can register and then sign in using a signed assertion; registration alone creates no session. Staff UI denies anonymous enrollment; authenticated users may manage only their own Passkeys. Workspace membership, facility management authorization, reservation confirmation and payment remain unimplemented. Authentication does not unlock those operations. In-memory session metadata is cleared on expiry.
 
 See LOCAL_VALIDATION.md for actual local test evidence, including three successful real-browser repetitions per profile. Mobile Playwright means Chromium viewport emulation, not Safari/iOS validation. Safari MCP is not connected, and real platform authenticators remain unverified. Production deployment and external API authorization have not been performed.
 
@@ -57,4 +57,16 @@ The GET form works without JavaScript. Dates and times are in Asia/Tokyo. Day vi
 
 The server sends anonymous GET requests to the published product list and per-product availability endpoints on 127.0.0.1:8080. It rejects redirects and unexpected responses, sends no authentication headers and returns no-store pages. To bound usage of the API's shared rate limit, a search shows the first eight products of one kind, requests two at a time, stops scheduling on 429 and uses a five-second deadline. There is no pagination. Each remaining count is an independent snapshot. A failed request does not imply zero stock. The search neither reserves inventory nor calculates prices.
 
-Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at cc96f4de73384cdd2e9c73947cc43b1347741695. Only generated types are committed alongside that snapshot.
+Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at b204f05bb042cf14c4320e0553e2b1735a526cac. Only generated types are committed alongside that snapshot.
+
+## Booking cart
+
+On `http://localhost:5173/availability`, add an available offering, choosing the number of tents where applicable. Search again to add another item. A cart holds up to 16 items for one facility and party size. Day visits must share a date in Japan. An overnight stay extends the allowed dates through checkout. Use the link back to the cart after signing in. JavaScript and tab storage are required for the cart.
+
+Only the API prices items. A quote lasts up to ten minutes without reserving stock. A successful hold lasts up to fifteen minutes. Both deadlines are capped by the first use. A customer must release an existing hold at that facility before replacing it. Creating a pending reservation does not start payment. Confirm cancellation to release its inventory before changing the cart.
+
+The booking proxy accepts only same-origin customer POST requests for quotes, holds, pending reservations and cancellation. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
+
+If a response is lost, reload the same tab and retry explicitly. An uncertain hold uses its original idempotency key even past the quote deadline. Reloading performs no mutation. Restored data reflects the last known result. Closing the tab, clearing its storage or losing the session can prevent recovery and does not cancel a server-side hold. There is no reservation history, checkout or payment confirmation here.
+
+`bun run test:e2e` exercises synthetic cart states in desktop and mobile-width Chromium. [The local integration test](../tests/auth/README.md) requires a fresh disposable PostgreSQL 18 database, the real loopback API and a virtual authenticator. It runs separately from public CI.
