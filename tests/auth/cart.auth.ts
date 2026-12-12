@@ -74,6 +74,8 @@ test('customer quotes, holds and cancels a two-night stay with a next-day sauna'
 		await expect(cart).toContainText('3,200円');
 		await cart.getByRole('button', { name: '仮押さえする' }).click();
 		await cart.getByRole('button', { name: '支払い待ちの予約を作成' }).click();
+		await expect(cart).toContainText('支払い待ちの予約を作成しました。');
+		await expect(cart).toContainText('まだ予約は確定していません');
 		await cart.getByRole('button', { name: '予約を取り消す' }).click();
 		await page.getByRole('button', { name: '取消を確定' }).click();
 		await expect(page.getByText(/仮押さえを解除しました/)).toBeVisible();
