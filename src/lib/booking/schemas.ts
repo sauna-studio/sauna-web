@@ -80,3 +80,61 @@ export const reservationSchema = z.strictObject({
 	currency,
 	totalMinor: amount
 }) satisfies z.ZodType<Schemas['PendingReservation']>;
+
+const reservationSummary = reservationSchema
+	.extend({
+		status: z.enum(['pending_payment', 'cancelled', 'expired']),
+		createdAt: timestamp
+	})
+	.refine(({ createdAt, expiresAt }) => createdAt < expiresAt) satisfies z.ZodType<
+	Schemas['ReservationSummary']
+>;
+
+export const reservationPageSchema = z
+	.strictObject({
+		reservations: z.array(reservationSummary).max(20),
+		nextBefore: z.guid().optional()
+	})
+	.refine(({ reservations, nextBefore }) => {
+		const ids = reservations.map((row) => row.reservationID.toLowerCase());
+		const holds = reservations.map((row) => row.holdID.toLowerCase());
+		// Creation times are rounded to whole seconds on the wire. Only the API sees exact ties.
+		return (
+			new Set(ids).size === ids.length &&
+			new Set(holds).size === holds.length &&
+			(!nextBefore || nextBefore.toLowerCase() === ids.at(-1)) &&
+			reservations.every(
+				(row, i) =>
+					row.facilityID.toLowerCase() === reservations[0].facilityID.toLowerCase() &&
+					(i === 0 || row.createdAt <= reservations[i - 1].createdAt)
+			)
+		);
+	}) satisfies z.ZodType<Schemas['ReservationPage']>;
+
+const reservationLine = z
+	.strictObject({
+		productID: z.guid(),
+		productName: z.string().refine((name) => name.trim() !== '' && Array.from(name).length <= 200),
+		startsAt: timestamp,
+		endsAt: timestamp,
+		quantity: z.int32().positive(),
+		unitPriceMinor: amount,
+		totalMinor: amount
+	})
+	.refine(
+		(line) =>
+			line.startsAt < line.endsAt &&
+			BigInt(line.unitPriceMinor) * BigInt(line.quantity) === BigInt(line.totalMinor)
+	) satisfies z.ZodType<Schemas['ReservationLine']>;
+
+export const reservationDetailSchema = z
+	.strictObject({
+		reservation: reservationSummary,
+		items: z.array(reservationLine).min(1).max(16)
+	})
+	.refine(
+		({ reservation, items }) =>
+			items.every((item) => reservation.expiresAt <= item.startsAt) &&
+			items.reduce((sum, item) => sum + BigInt(item.totalMinor), 0n) ===
+				BigInt(reservation.totalMinor)
+	) satisfies z.ZodType<Schemas['ReservationDetail']>;

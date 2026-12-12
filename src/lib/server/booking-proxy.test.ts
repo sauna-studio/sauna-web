@@ -246,3 +246,214 @@ describe('booking proxy', () => {
 		expect(fetcher).not.toHaveBeenCalled();
 	});
 });
+
+describe('before-checkout reservation reads', () => {
+	const detailPath = reservePath + '/' + reservationID;
+	const scope = '?scope=before_checkout';
+	const row = { ...reservation, createdAt: hold.createdAt };
+	const page = { reservations: [row] };
+	const line = {
+		productID: visit.productID,
+		productName: 'Synthetic sauna',
+		startsAt: visit.startsAt,
+		endsAt: visit.endsAt,
+		quantity: 1,
+		unitPriceMinor: '500',
+		totalMinor: '500'
+	};
+	const detail = { reservation: row, items: [line] };
+	function read(path = reservePath, search = scope, signal?: AbortSignal) {
+		const url = new URL('/booking/api/' + path + search, authOrigin);
+		const request = new Request(url, {
+			signal,
+			headers: {
+				Host: url.host,
+				'Sec-Fetch-Site': 'same-origin',
+				'Sec-Fetch-Mode': 'cors',
+				'Sec-Fetch-Dest': 'empty',
+				Cookie: 'other=ignored; ' + session + '; __Host-sauna-staff-session=ignored',
+				Authorization: 'ignored'
+			}
+		});
+		return { request, url, path };
+	}
+
+	it('forwards only the fixed origin and customer session on a validated page request', async () => {
+		const search = scope + '&limit=1&before=' + key;
+		const result = {
+			reservations: [{ ...row, facilityID: facilityID.toUpperCase() }],
+			nextBefore: reservationID
+		};
+		const call = read(reservePath, search);
+		call.request.headers.set('X-Sauna-CSRF', csrf);
+		const { response, fetcher } = await run(
+			call,
+			Response.json(result, { headers: { 'Set-Cookie': session, 'X-Untrusted': 'ignored' } })
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(result);
+		expect(response.headers.has('Set-Cookie')).toBe(false);
+		expect(response.headers.has('X-Untrusted')).toBe(false);
+		const [target, options] = fetcher.mock.calls[0];
+		expect(target).toBe('http://127.0.0.1:8080/' + reservePath + search);
+		expect(options?.method).toBe('GET');
+		expect(options?.body).toBeUndefined();
+		expect(options?.redirect).toBe('error');
+		expect(options?.cache).toBe('no-store');
+		expect(options?.signal).toBeInstanceOf(AbortSignal);
+		const forwarded = new Headers(options?.headers);
+		expect([...forwarded.keys()].sort()).toEqual(['cookie', 'origin']);
+		expect(forwarded.get('Cookie') === session).toBe(true);
+		expect(forwarded.get('Origin')).toBe(authOrigin);
+	});
+	it('checks the requested reservation ID without requiring uppercase UUIDs or a CSRF header', async () => {
+		const call = read(detailPath);
+		call.request.headers.set('Origin', authOrigin);
+		call.request.headers.set('Sec-Fetch-Mode', 'same-origin');
+		const result = {
+			...detail,
+			reservation: { ...row, reservationID: reservationID.toUpperCase() }
+		};
+		const { response, fetcher } = await run(call, Response.json(result));
+		expect(await response.json()).toEqual(result);
+		expect(fetcher.mock.calls[0][0]).toBe('http://127.0.0.1:8080/' + detailPath + scope);
+	});
+	it('allows an empty last page and the upper limit in any parameter order', async () => {
+		for (const search of [scope, '?limit=20&before=' + key + '&scope=before_checkout']) {
+			const { response } = await run(
+				read(reservePath, search),
+				Response.json({ reservations: [] })
+			);
+			expect(await response.json()).toEqual({ reservations: [] });
+		}
+	});
+	it.each([
+		['Host', 'localhost:5174', 404],
+		['Origin', 'null', 403],
+		['Origin', 'http://localhost:5174', 403],
+		['Sec-Fetch-Site', 'same-site', 403],
+		['Sec-Fetch-Site', 'none', 403],
+		['Sec-Fetch-Site', null, 403],
+		['Sec-Fetch-Mode', 'navigate', 403],
+		['Sec-Fetch-Mode', 'no-cors', 403],
+		['Sec-Fetch-Mode', null, 403],
+		['Sec-Fetch-Dest', 'document', 403],
+		['Sec-Fetch-Dest', 'image', 403],
+		['Sec-Fetch-Dest', null, 403],
+		['Cookie', null, 401],
+		['Cookie', '__Host-sauna-staff-session=ignored', 401],
+		['Cookie', session + '; ' + session, 400],
+		['Cookie', session + 'x', 400],
+		['Idempotency-Key', key, 400],
+		['Content-Encoding', 'gzip', 400],
+		['Content-Length', '1', 400],
+		['Transfer-Encoding', 'chunked', 400]
+	] as const)(
+		'rejects unsafe GET headers before contacting the API (%#)',
+		async (name, value, status) => {
+			const call = read();
+			if (value === null) call.request.headers.delete(name);
+			else call.request.headers.set(name, value);
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(status);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	);
+	it('rejects non-read endpoints, malformed IDs and unapproved methods', async () => {
+		for (const call of [
+			read(quotePath),
+			read(holdPath),
+			read(cancelPath),
+			read(prefix + '/checkout-sessions'),
+			read('facilities/unknown/reservations'),
+			read(reservePath + '/invalid'),
+			read(detailPath + '/cancel'),
+			input(detailPath),
+			input(reservePath + scope)
+		]) {
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(404);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	});
+	it('refuses aliases, duplicates, missing scope, invalid cursors and unsupported detail filters', async () => {
+		for (const call of [
+			...[
+				'',
+				'?scope=all',
+				'?scope=before%5Fcheckout',
+				'?%73cope=before_checkout',
+				...[
+					'&',
+					'&&limit=1',
+					'&scope=before_checkout',
+					'&userID=' + key,
+					'&__proto__=ignored',
+					'&limit=',
+					'&limit=0',
+					'&limit=01',
+					'&limit=21',
+					'&limit=1.0',
+					'&limit=1&limit=1',
+					'&before=',
+					'&before=unknown',
+					'&before=' + key + '&before=' + key
+				].map((suffix) => scope + suffix)
+			].map((search) => read(reservePath, search)),
+			read(detailPath, ''),
+			read(detailPath, scope + '&limit=1'),
+			read(detailPath, scope + '&before=' + key)
+		]) {
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(400);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	});
+	it('fails closed for other facilities, unrelated reservations, repeated anchors and page size mismatches', async () => {
+		const foreign = { ...row, facilityID: key };
+		const other = { ...row, reservationID: key, holdID: quoteID };
+		for (const [call, result] of [
+			[read(), { reservations: [foreign] }],
+			[read(), { ...page, nextBefore: reservationID }],
+			[read(reservePath, scope + '&before=' + reservationID.toUpperCase()), page],
+			[read(reservePath, scope + '&limit=1'), { reservations: [row, other] }],
+			[read(detailPath), { ...detail, reservation: foreign }],
+			[read(detailPath), { ...detail, reservation: other }],
+			[read(detailPath), { ...detail, items: [{ ...line, totalMinor: '400' }] }],
+			[read(detailPath), { ...detail, customerName: 'ignored' }],
+			[read(detailPath), page],
+			[read(), detail]
+		] as const) {
+			const { response } = await run(call, Response.json(result));
+			expect(response.status).toBe(503);
+			expect(await response.json()).toEqual({ message: '予約操作を完了できませんでした。' });
+		}
+	});
+	it('does not return private upstream content on errors or malformed responses', async () => {
+		for (const reply of [
+			new Response('private', { status: 401 }),
+			new Response('private', { status: 404 }),
+			new Response(null, { status: 204 }),
+			Response.json(page, { status: 201 }),
+			new Response('private'),
+			Response.json('x'.repeat(bodyLimit + 1)),
+			new Response(null, { status: 302, headers: { location: 'https://example.invalid' } })
+		]) {
+			const { response } = await run(read(), reply);
+			expect(response.status).toBe([401, 404].includes(reply.status) ? reply.status : 503);
+			expect(await response.json()).toEqual({ message: '予約操作を完了できませんでした。' });
+		}
+	});
+	it('cancels an in-flight response on browser abort', async () => {
+		const controller = new AbortController();
+		const cancel = vi.fn();
+		const reply = new Response(new ReadableStream({ cancel }), {
+			headers: { 'Content-Type': 'application/json' }
+		});
+		const pending = run(read(reservePath, scope, controller.signal), reply);
+		await vi.waitFor(() => expect(reply.body?.locked).toBe(true));
+		controller.abort();
+		expect((await pending).response.status).toBe(503);
+		expect(cancel).toHaveBeenCalledOnce();
+	});
+});

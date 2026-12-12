@@ -1,5 +1,5 @@
 import createClient from 'openapi-fetch';
-import type { paths } from '#lib/api/schema.js';
+import type { components, paths } from '#lib/api/schema.js';
 import {
 	cartBody,
 	matchesCart,
@@ -9,13 +9,21 @@ import {
 	type Quote,
 	type Hold
 } from './cart.js';
-import { quoteSchema, holdSchema, reservationSchema } from './schemas.js';
+import {
+	quoteSchema,
+	holdSchema,
+	reservationSchema,
+	reservationPageSchema,
+	reservationDetailSchema
+} from './schemas.js';
 
 export class BookingFailure extends Error {
 	constructor(readonly status: number) {
 		super('Booking request failed');
 	}
 }
+export type Summary = components['schemas']['ReservationSummary'];
+const origin = 'http://localhost:5173' as const;
 function verify(response: Response, status = 200) {
 	if (response.status !== status) throw new BookingFailure(response.status);
 }
@@ -27,7 +35,7 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 		cache: 'no-store',
 		signal
 	});
-	const header = { Origin: 'http://localhost:5173', 'X-Sauna-CSRF': csrf } as const;
+	const header = { Origin: origin, 'X-Sauna-CSRF': csrf } as const;
 	const path = { facilityID };
 	return {
 		async quote(cart: Cart) {
@@ -70,7 +78,55 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 			)
 				throw new BookingFailure(503);
 		},
-		async cancel(hold: Hold) {
+		async list(before?: string) {
+			const { response, data } = await api.GET('/facilities/{facilityID}/reservations', {
+				params: {
+					path,
+					header: { Origin: origin },
+					query: { scope: 'before_checkout', limit: 10, before }
+				}
+			});
+			verify(response);
+			const page = reservationPageSchema.parse(data);
+			if (
+				page.reservations.some(
+					(item) =>
+						!sameID(item.facilityID, facilityID) || (before && sameID(before, item.reservationID))
+				)
+			)
+				throw new BookingFailure(503);
+			return page;
+		},
+		async detail(selected: Summary) {
+			if (!sameID(selected.facilityID, facilityID)) throw new BookingFailure(400);
+			const { response, data } = await api.GET(
+				'/facilities/{facilityID}/reservations/{reservationID}',
+				{
+					params: {
+						path: { ...path, reservationID: selected.reservationID },
+						header: { Origin: origin },
+						query: { scope: 'before_checkout' }
+					}
+				}
+			);
+			verify(response);
+			const detail = reservationDetailSchema.parse(data);
+			const record = detail.reservation;
+			if (
+				!sameID(record.facilityID, facilityID) ||
+				!sameID(record.reservationID, selected.reservationID) ||
+				!sameID(record.holdID, selected.holdID) ||
+				record.totalMinor !== selected.totalMinor ||
+				record.currency !== selected.currency ||
+				record.expiresAt !== selected.expiresAt ||
+				record.createdAt !== selected.createdAt ||
+				(selected.status === 'cancelled' && record.status !== 'cancelled') ||
+				(selected.status === 'expired' && record.status === 'pending_payment')
+			)
+				throw new BookingFailure(503);
+			return detail;
+		},
+		async cancel(hold: Pick<Hold, 'facilityID' | 'holdID'>) {
 			if (!sameID(facilityID, hold.facilityID)) throw new BookingFailure(400);
 			const { response } = await api.POST(
 				'/facilities/{facilityID}/inventory-holds/{holdID}/cancel',

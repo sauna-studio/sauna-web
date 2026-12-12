@@ -1,0 +1,185 @@
+import { readSession, type AuthSession } from '#lib/auth/client.js';
+import type { components } from '#lib/api/schema.js';
+import { bookingClient, BookingFailure, type Summary } from './client.js';
+import { sameID } from './cart.js';
+import { clearCart, readProgress } from './storage.js';
+import { z } from 'zod';
+
+type Page = components['schemas']['ReservationPage'];
+type Detail = components['schemas']['ReservationDetail'];
+type Action =
+	| { type: 'list'; before?: string }
+	| { type: 'detail'; selected: Summary }
+	| { type: 'cancel'; selected: Summary };
+
+export class Reservations {
+	page = $state.raw<Page | null>(null);
+	detail = $state.raw<Detail | null>(null);
+	confirming = $state.raw<Summary | null>(null);
+	now = $state(0);
+	busy = $state(false);
+	notice = $state('');
+	login = $state(false);
+	facility = $state('');
+	private owner: AuthSession | null = null;
+	private request = new AbortController();
+
+	reset(message = '') {
+		this.request.abort();
+		this.page = null;
+		this.detail = null;
+		this.confirming = null;
+		this.owner = null;
+		this.busy = false;
+		this.login = false;
+		this.notice = message;
+	}
+
+	private lost() {
+		this.reset('ログインが必要です。セッションを確認してから、もう一度検索してください。');
+		this.login = true;
+	}
+
+	mount() {
+		const pause = () => {
+			if (this.owner || this.busy) this.reset('予約情報を閉じました。もう一度検索してください。');
+		};
+		const hide = () => {
+			if (document.hidden) pause();
+		};
+		const tick = () => {
+			this.now = Date.now();
+			if (this.owner && this.now >= this.owner.expiresAtUnixSeconds * 1000) this.lost();
+			if (this.confirming && this.now >= Date.parse(this.confirming.expiresAt))
+				this.confirming = null;
+		};
+		tick();
+		const timer = setInterval(tick, 1000);
+		window.addEventListener('pagehide', pause);
+		window.addEventListener('blur', pause);
+		document.addEventListener('visibilitychange', hide);
+		let sessions: BroadcastChannel | undefined;
+		try {
+			sessions = new BroadcastChannel('sauna.session');
+			sessions.onmessage = pause;
+		} catch {
+			// Blur and session checks remain active when the browser blocks cross-tab messages.
+		}
+		return () => {
+			sessions?.close();
+			clearInterval(timer);
+			window.removeEventListener('pagehide', pause);
+			window.removeEventListener('blur', pause);
+			document.removeEventListener('visibilitychange', hide);
+			this.reset();
+		};
+	}
+
+	private async authorize(signal: AbortSignal) {
+		const current = await readSession(AbortSignal.any([signal, AbortSignal.timeout(12000)]));
+		signal.throwIfAborted();
+		if (
+			!current ||
+			Date.now() >= current.expiresAtUnixSeconds * 1000 ||
+			(this.owner &&
+				(this.owner.userID !== current.userID || this.owner.csrfToken !== current.csrfToken))
+		)
+			throw new BookingFailure(401);
+		this.owner = current;
+		return current;
+	}
+
+	async run(action: Action) {
+		if (this.busy) return;
+		const facilityID = this.facility.trim();
+		if (!z.guid().safeParse(facilityID).success) {
+			this.reset('施設の案内に記載された施設IDを入力してください。');
+			return;
+		}
+		if (action.type === 'detail' && !this.page?.reservations.includes(action.selected)) return;
+		if (
+			action.type === 'cancel' &&
+			(this.confirming !== action.selected ||
+				this.detail?.reservation !== action.selected ||
+				action.selected.status !== 'pending_payment')
+		)
+			return;
+		this.confirming = null;
+		this.busy = true;
+		this.notice = '';
+		this.login = false;
+		this.request.abort();
+		this.request = new AbortController();
+		const signal = this.request.signal;
+		try {
+			const session = await this.authorize(signal);
+			const api = bookingClient(
+				facilityID,
+				session.csrfToken,
+				AbortSignal.any([signal, AbortSignal.timeout(15000)])
+			);
+			if (action.type === 'list') {
+				const page = await api.list(action.before);
+				await this.authorize(signal);
+				this.page = page;
+				this.detail = null;
+			} else if (action.type === 'detail') {
+				const result = await api.detail(action.selected);
+				await this.authorize(signal);
+				this.detail = result;
+				if (this.page)
+					this.page = {
+						...this.page,
+						reservations: this.page.reservations.map((value) =>
+							value === action.selected ? result.reservation : value
+						)
+					};
+			} else {
+				if (Date.now() >= Date.parse(action.selected.expiresAt)) {
+					this.notice = '仮押さえ期限を過ぎました。再検索して状態を確認してください。';
+					return;
+				}
+				await api.cancel(action.selected);
+				await this.authorize(signal);
+				await forgetCancelledCart(action.selected, session.csrfToken, signal);
+				signal.throwIfAborted();
+				this.reset('予約を取り消しました。最新の状態は再検索して確認できます。');
+			}
+		} catch (error) {
+			if (signal.aborted) return;
+			const status = error instanceof BookingFailure ? error.status : 0;
+			if (status === 401 || status === 403) this.lost();
+			else if (status === 404 || status === 409)
+				this.reset('この予約は表示できないか、状態が変わりました。先頭から再検索してください。');
+			else if (status === 429)
+				this.reset('リクエストが集中しています。時間をおいて再検索してください。');
+			else
+				this.reset(
+					action.type === 'cancel'
+						? '取消の結果を確認できません。再検索して予約の状態を確認してください。'
+						: '予約を取得できません。時間をおいて再検索してください。'
+				);
+		} finally {
+			if (!signal.aborted) {
+				this.now = Date.now();
+				this.busy = false;
+			}
+		}
+	}
+}
+
+async function forgetCancelledCart(selected: Summary, token: string, signal: AbortSignal) {
+	// Another tab may have made this reservation. Never discard an unrelated draft.
+	try {
+		const { progress } = await readProgress(token);
+		if (
+			!signal.aborted &&
+			'hold' in progress &&
+			sameID(progress.hold.facilityID, selected.facilityID) &&
+			sameID(progress.hold.holdID, selected.holdID)
+		)
+			clearCart();
+	} catch {
+		// The history also works with no local cart, with storage blocked or after a fresh login.
+	}
+}

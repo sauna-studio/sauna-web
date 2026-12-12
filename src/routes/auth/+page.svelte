@@ -12,8 +12,22 @@
 		type AuthSession
 	} from '#lib/auth/client.js';
 	import { clearCart, hasCart } from '#lib/booking/storage.js';
+	import type { PageProps } from './$types';
+	let { data }: PageProps = $props();
 	let hasSelection = $state(false);
+	function notifySessionChange() {
+		let channel: BroadcastChannel | undefined;
+		try {
+			channel = new BroadcastChannel('sauna.session');
+			channel.postMessage('changed');
+		} catch {
+			// Cross-tab notification must never interrupt local session cleanup.
+		} finally {
+			channel?.close();
+		}
+	}
 	function forgetCart() {
+		notifySessionChange();
 		clearCart();
 		hasSelection = false;
 	}
@@ -53,6 +67,7 @@
 		message = '';
 		try {
 			session = await authenticate(register);
+			if (session) notifySessionChange();
 			message = register
 				? 'Passkeyを登録しました。続けてログインしてください。'
 				: 'Passkeyでログインしました。';
@@ -136,6 +151,17 @@
 							Passkeyでログイン
 						</Button>
 					</div>
+				{/if}
+				{#if session}
+					<Button
+						class="min-h-12 w-full"
+						variant="outline"
+						href={data.facilityID
+							? resolve(`/reservations?facilityID=${data.facilityID}`)
+							: resolve('/reservations')}
+					>
+						決済前の予約を確認
+					</Button>
 				{/if}
 				{#if session && hasSelection}
 					<Button class="min-h-12 w-full" href={resolve('/availability') + '#cart'}>

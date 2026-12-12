@@ -97,7 +97,7 @@ SvelteKit 3 / Svelte 5 Runes / TypeScript strict / Bun package manager・runtime
 
 ローカルはApple containerを使い、Docker Engine/Desktop/CLI/Composeは使わない。実装と検証はローカル作業ブランチで進め、ユーザーの最新指示によりPR作成・Codex指摘対応・条件成立後のmergeを進める。mainへ直接pushしない。APIキー・秘密鍵・DBパスワード等が必要になった時点で依存作業を停止しユーザーへ確認する。無断生成、既存credential探索、認証無効化による迂回をしない。
 
-起動はloopback限定。server-only API clientの接続先を外部入力から指定させない。固定127.0.0.1:8080のhealth/version、allowlist済み認証API、公開商品一覧と空き状況のGET、顧客本人の見積もり・仮押さえ・支払い待ち予約作成・決済前取消に限定したPOSTだけを扱う。予約操作では同一Origin・顧客セッション・CSRFを確認する。公開検索は認証proxyと分離し、Cookie・認証情報の転送やredirectを認めない。Passkey UIと予約カート、BFFはローカル検証用。決済・予約確定・社員Workspace承認・管理認可は未実装。実装済みの画面と未実装の業務機能を混同しない。
+起動はloopback限定。server-only API clientの接続先を外部入力から指定させない。固定127.0.0.1:8080のhealth/version、allowlist済み認証API、公開商品一覧と空き状況のGET、顧客本人の決済前予約一覧と明細のGET、顧客本人の見積もり・仮押さえ・支払い待ち予約作成・決済前取消に限定したPOSTだけを扱う。予約操作では同一Origin・顧客セッションを確認し、POSTはCSRFも必須とする。予約の一覧と明細はメモリ内だけで扱う。公開検索は認証proxyと分離し、Cookie・認証情報の転送やredirectを認めない。Passkey UIと予約カート、BFFはローカル検証用。決済・予約確定・社員Workspace承認・管理認可は未実装。実装済みの画面と未実装の業務機能を混同しない。
 
 検証はbun install --frozen-lockfile、bun run check、bun run lint、bun run test:unit、bun run build、bun run test:e2e。PlaywrightのmobileはChromiumによるモバイル幅エミュレーションであり、Safari/iOS実機検証の代用としない。資格情報が必要な外部API検証を勝手に行わない。
 

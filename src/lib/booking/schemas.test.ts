@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { holdSchema, quoteRequestSchema, quoteSchema, reservationSchema } from './schemas.js';
+import {
+	holdSchema,
+	quoteRequestSchema,
+	quoteSchema,
+	reservationSchema,
+	reservationDetailSchema,
+	reservationPageSchema
+} from './schemas.js';
 
 const facilityID = '10000000-0000-4000-8000-000000000001';
 const quoteID = '20000000-0000-4000-8000-000000000002';
@@ -142,5 +149,129 @@ describe('cart contracts', () => {
 		]) {
 			expect(reservationSchema.safeParse({ ...pending, ...change }).success).toBe(false);
 		}
+	});
+});
+
+describe('before-checkout reservations', () => {
+	const row = {
+		facilityID,
+		holdID,
+		reservationID: 'abcdefab-0000-4000-8000-000000000010',
+		status: 'pending_payment',
+		paymentStatus: 'not_started',
+		createdAt: issuedAt,
+		expiresAt,
+		currency: 'JPY',
+		totalMinor: item.totalMinor
+	};
+	const second = {
+		...row,
+		reservationID: quoteID,
+		holdID: 'abcdefab-0000-4000-8000-000000000011',
+		status: 'expired'
+	};
+	const line = {
+		productID: visit.productID,
+		productName: '川辺のサウナ',
+		startsAt: visit.startsAt,
+		endsAt: visit.endsAt,
+		quantity: 2,
+		unitPriceMinor: item.unitPriceMinor,
+		totalMinor: item.totalMinor
+	};
+	const detail = { reservation: row, items: [line] };
+
+	it('accepts an empty page and preserves rows, terminal states and the last cursor', () => {
+		expect(reservationPageSchema.parse({ reservations: [] })).toEqual({ reservations: [] });
+		const page = {
+			reservations: [second, { ...row, status: 'cancelled' }],
+			nextBefore: row.reservationID.toUpperCase()
+		};
+		expect(reservationPageSchema.parse(page)).toEqual(page);
+	});
+	it('rejects duplicates, mixed facilities, reordered dates and unrelated cursors', () => {
+		for (const invalid of [
+			{ reservations: [], nextBefore: row.reservationID },
+			{ reservations: [row], nextBefore: second.reservationID },
+			{ reservations: [row], nextBefore: null },
+			{ reservations: [row], userID: 'hidden' },
+			{ reservations: [row, { ...second, reservationID: row.reservationID.toUpperCase() }] },
+			{ reservations: [row, { ...second, holdID: row.holdID }] },
+			{ reservations: [row, { ...second, facilityID: holdID }] },
+			{ reservations: [row, { ...second, createdAt: '2100-01-01T05:50:01Z' }] },
+			{
+				reservations: Array.from({ length: 21 }, (_, i) => ({
+					...row,
+					reservationID: row.reservationID.slice(0, -2) + String(i).padStart(2, '0'),
+					holdID: row.holdID.slice(0, -2) + String(i).padStart(2, '0')
+				}))
+			}
+		])
+			expect(reservationPageSchema.safeParse(invalid).success).toBe(false);
+	});
+	it('rejects invalid or private summary fields in both views', () => {
+		for (const change of [
+			{ reservationID: '' },
+			{ holdID: 'unknown' },
+			{ facilityID: 'unknown' },
+			{ status: 'confirmed' },
+			{ paymentStatus: 'paid' },
+			{ createdAt: expiresAt },
+			{ expiresAt: '2100-02-30T00:00:00Z' },
+			{ currency: 'jpy' },
+			{ totalMinor: '9223372036854775808' },
+			{ totalMinor: 'invalid' },
+			{ customerName: 'hidden' }
+		]) {
+			const reservation = { ...row, ...change };
+			expect(reservationPageSchema.safeParse({ reservations: [reservation] }).success).toBe(false);
+			expect(reservationDetailSchema.safeParse({ ...detail, reservation }).success).toBe(false);
+		}
+	});
+	it('retains exact line totals and counts product names by Unicode code points', () => {
+		const extra = {
+			...line,
+			productName: '♨'.repeat(199) + '🌊',
+			quantity: 1,
+			unitPriceMinor: '1',
+			totalMinor: '1'
+		};
+		const precise = {
+			reservation: { ...row, totalMinor: '9007199254740995' },
+			items: [line, extra]
+		};
+		expect(reservationDetailSchema.parse(precise)).toEqual(precise);
+		expect(reservationDetailSchema.safeParse({ ...precise, reservation: row }).success).toBe(false);
+		const free = { ...line, quantity: 2147483647, unitPriceMinor: '0', totalMinor: '0' };
+		const zero = { reservation: { ...row, totalMinor: '0' }, items: Array(16).fill(free) };
+		expect(reservationDetailSchema.safeParse(zero).success).toBe(true);
+		expect(
+			reservationDetailSchema.safeParse({ ...zero, items: Array(17).fill(free) }).success
+		).toBe(false);
+	});
+	it('rejects malformed snapshots even when the overall amount matches', () => {
+		expect(reservationDetailSchema.safeParse({ ...detail, items: [] }).success).toBe(false);
+		expect(reservationDetailSchema.safeParse({ ...detail, checkoutURL: 'hidden' }).success).toBe(
+			false
+		);
+		for (const change of [
+			{ productID: 'invalid' },
+			{ productName: ' ' },
+			{ productName: '🌊'.repeat(201) },
+			{ startsAt: '2100-01-01T05:59:59Z' },
+			{ endsAt: visit.startsAt },
+			{ quantity: 0 },
+			{ quantity: 1.5 },
+			{ quantity: 2147483648 },
+			{ quantity: '2' },
+			{ unitPriceMinor: '01' },
+			{ unitPriceMinor: 'bad' },
+			{ unitPriceMinor: '4503599627370498' },
+			{ totalMinor: 'bad' },
+			{ extra: 'hidden' }
+		])
+			expect(
+				reservationDetailSchema.safeParse({ ...detail, items: [{ ...line, ...change }] }).success
+			).toBe(false);
 	});
 });

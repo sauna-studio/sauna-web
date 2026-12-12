@@ -136,7 +136,11 @@
 						: '見積もりの期限を過ぎました。最新の料金を取得してください。'}
 				</p>
 			{:else if stage === 'pending'}
-				<p class="font-semibold">支払い待ちの予約を作成しました。</p>
+				<p class="font-semibold">
+					{booking.restored
+						? '前回の記録では支払い待ちでした。'
+						: '支払い待ちの予約を作成しました。'}
+				</p>
 				<p>
 					まだ予約は確定していません。ここでは決済できません。利用しない場合は予約を取り消してください。
 				</p>
@@ -153,10 +157,18 @@
 			{/if}
 			{#if booking.restored && booking.locked}
 				<p class="mt-1 text-xs text-muted-foreground">
-					前回の操作内容を表示しています。再送や取消の際に最新の状態を確認します。
+					前回の操作内容です。別のタブでの取消や期限切れが反映されていない場合があります。
 				</p>
 			{/if}
 		</div>
+		{#if stage === 'pending' || stage === 'reserving' || stage === 'cancelling'}
+			<a
+				class="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
+				href={resolve(`/reservations?facilityID=${cart.facilityID}`)}
+			>
+				決済前の予約を確認
+			</a>
+		{/if}
 		<div class="mt-4 grid gap-3">
 			{#if !progress || (stage === 'quoted' && booking.expired)}
 				<Button

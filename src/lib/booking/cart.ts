@@ -45,7 +45,7 @@ const clock = new Intl.DateTimeFormat('ja-JP', {
 });
 const day = (s: string) => calendar.format(new Date(s));
 export const displayTime = (s: string) => day(s) + ' ' + clock.format(new Date(s));
-export function interval(line: Line) {
+export function interval(line: Pick<Line, 'startsAt' | 'endsAt'>) {
 	return (
 		displayTime(line.startsAt) +
 		' 〜 ' +
