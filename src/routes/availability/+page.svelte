@@ -30,6 +30,7 @@
 	}
 	onMount(() => {
 		ready = true;
+		if (document.activeElement !== document.body) return;
 		if (issue) document.getElementById(issue.field)?.focus();
 		else if (data.submitted) document.getElementById('results')?.focus();
 	});
@@ -70,6 +71,7 @@
 		<div class="mt-8 grid items-start gap-8 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)] lg:gap-12">
 			<search class="min-w-0 rounded-3xl border border-border bg-secondary/60 p-4 sm:p-6">
 				<!-- Validate the selected kind on the server. A partial date in a hidden checkout field blocks native submission. -->
+				<!-- Defaults preserve edits made to the server-rendered form before hydration. -->
 				<form
 					novalidate
 					method="GET"
@@ -92,7 +94,7 @@
 							id="facilityID"
 							name="facilityID"
 							type="text"
-							value={values.facilityID}
+							defaultValue={values.facilityID}
 							maxlength="36"
 							required
 							autocomplete="off"
@@ -116,7 +118,7 @@
 										type="radio"
 										name="kind"
 										value={key}
-										checked={values.kind === key}
+										defaultChecked={values.kind === key}
 										required
 									/>
 									{label}
@@ -133,7 +135,7 @@
 							<input
 								id="date"
 								name="date"
-								value={values.date}
+								defaultValue={values.date}
 								type="date"
 								min={data.minDate}
 								max="9999-12-31"
@@ -146,7 +148,7 @@
 							<input
 								id="start"
 								name="start"
-								value={values.start}
+								defaultValue={values.start}
 								type="time"
 								step="60"
 								required
@@ -158,7 +160,7 @@
 							<input
 								id="endDate"
 								name="endDate"
-								value={values.endDate}
+								defaultValue={values.endDate}
 								type="date"
 								{...validation('endDate')}
 							/>
@@ -168,7 +170,7 @@
 							<input
 								id="end"
 								name="end"
-								value={values.end}
+								defaultValue={values.end}
 								type="time"
 								step="60"
 								required
@@ -181,7 +183,7 @@
 								id="people"
 								name="people"
 								type="number"
-								value={Number(values.people) || undefined}
+								defaultValue={values.people}
 								min="1"
 								max="2147483647"
 								step="1"

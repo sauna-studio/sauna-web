@@ -119,6 +119,40 @@ test('distinguishes an empty public catalog from a failed request', async ({ pag
 	await expect(results(page)).not.toContainText('満席');
 });
 
+test('edits made before hydration keep their values and focus when scripts arrive', async ({
+	page
+}) => {
+	const scripts = Promise.withResolvers<void>();
+	await page.route('**/*.js', async (route) => {
+		await scripts.promise;
+		await route.continue();
+	});
+	const theme = page.getByRole('button', { name: 'ダークテーマに切り替え' });
+	const people = page.getByLabel('人数');
+	try {
+		await page.goto(
+			'/availability?facilityID=aaaaaaaa-0000-4000-8000-000000000002&kind=private_sauna&date=2032-12-30&start=11:00&end=12:00&people=2',
+			{ waitUntil: 'commit' }
+		);
+		await expect(page.getByRole('status')).toContainText('公開中の商品がありません');
+		await page.getByLabel('施設ID').fill(facilityID);
+		await page.getByRole('radio', { name: '宿泊テント' }).check();
+		await page.getByLabel('利用日').fill('2032-12-31');
+		await page.getByLabel('開始時刻').fill('15:30');
+		await page.getByLabel('出発日').fill('2033-01-01');
+		await page.getByLabel('終了時刻').fill('10:15');
+		await people.fill('4');
+		await expect(theme).toHaveCount(0);
+	} finally {
+		scripts.resolve();
+	}
+	await expect(theme).toBeVisible();
+	await expect(people).toBeFocused();
+	await submit(page).click();
+	await expect(results(page)).toContainText('林間テント');
+	await expect(results(page)).toContainText('空きあり');
+});
+
 test('a half-entered checkout date cannot block a day visit after switching products', async ({
 	page
 }) => {
