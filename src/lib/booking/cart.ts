@@ -59,18 +59,43 @@ export function money(amount: string, currency: string) {
 	return currency === 'JPY' ? digits + '円' : digits + ' ' + currency + '（最小単位）';
 }
 
+export function matchingTent(
+	cart: Cart | null,
+	search: Search,
+	product: Schemas['ProductOffering']
+) {
+	if (
+		!cart ||
+		!search.kind.endsWith('_tent') ||
+		product.kind !== search.kind ||
+		!sameID(cart.facilityID, search.facilityID) ||
+		!sameID(product.facilityID, search.facilityID) ||
+		cart.people !== search.people
+	)
+		return;
+	return cart.items.find(
+		(item) =>
+			item.kind === search.kind &&
+			sameID(item.productID, product.id) &&
+			item.startsAt === search.startsAt &&
+			item.endsAt === search.endsAt
+	);
+}
+
 export function addItem(
 	cart: Cart | null,
 	search: Search,
 	product: Schemas['ProductOffering'],
-	tents: number
+	tents: number,
+	remaining: number
 ): Cart | string {
 	if (!sameID(product.facilityID, search.facilityID) || product.kind !== search.kind)
 		return '検索をやり直してください。';
 	if (cart && !sameID(cart.facilityID, search.facilityID))
 		return '同じ施設の商品を選ぶか、カートを空にしてください。';
 	if (cart && cart.people !== search.people) return 'カートと同じ人数で検索してください。';
-	if (cart && cart.items.length >= 16) return '一度に選べるのは16件までです。';
+	const existing = matchingTent(cart, search, product);
+	if (!existing && cart && cart.items.length >= 16) return '一度に選べるのは16件までです。';
 	const { startsAt, endsAt, kind, facilityID, people } = search;
 	const line = lineSchema.safeParse({
 		productID: product.id,
@@ -80,12 +105,23 @@ export function addItem(
 		endsAt,
 		tents
 	});
-	if (!line.success) return '利用日時とテントの張数を確認してください。';
+	if (!line.success || !Number.isSafeInteger(remaining) || tents > remaining)
+		return '利用日時とテントの張数を確認してください。';
 	const items = cart?.items ?? [];
 	if (
-		items.some((i) => sameID(i.productID, product.id) && i.startsAt < endsAt && startsAt < i.endsAt)
+		items.some(
+			(i) =>
+				i !== existing &&
+				sameID(i.productID, product.id) &&
+				i.startsAt < endsAt &&
+				startsAt < i.endsAt
+		)
 	)
-		return '同じ商品の利用時間が重なっています。張数を変える場合は、いったん削除してください。';
+		return '同じ商品の利用時間が重なっています。利用日時を確認してください。';
+	if (cart && existing) {
+		if (existing.tents === tents) return cart;
+		return { ...cart, items: items.with(items.indexOf(existing), { ...existing, tents }) };
+	}
 	return { facilityID, people, items: [...items, line.data] };
 }
 

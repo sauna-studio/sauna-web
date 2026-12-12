@@ -58,14 +58,66 @@ it('keeps exact server units, prices and product names out of requests', () => {
 	expect(money('199', 'USD')).toBe('199 USD（最小単位）');
 });
 it('requires one facility and party, rejects overlap, allows adjacent slots', () => {
-	expect(addItem(null, search, product, 0)).toEqual(cart);
-	expect(addItem(cart, search, product, 0)).toMatch('重なって');
-	expect(addItem(cart, { ...search, people: 2 }, product, 0)).toMatch('人数');
-	expect(addItem({ ...cart, facilityID: line.productID }, search, product, 0)).toMatch('施設');
+	expect(addItem(null, search, product, 0, 5)).toEqual(cart);
+	expect(addItem(cart, search, product, 0, 5)).toMatch('重なって');
+	expect(addItem(cart, { ...search, people: 2 }, product, 0, 5)).toMatch('人数');
+	expect(addItem({ ...cart, facilityID: line.productID }, search, product, 0, 5)).toMatch('施設');
 	expect(
-		addItem(cart, { ...search, startsAt: line.endsAt, endsAt: '2033-01-01T16:00:00Z' }, product, 0)
+		addItem(
+			cart,
+			{ ...search, startsAt: line.endsAt, endsAt: '2033-01-01T16:00:00Z' },
+			product,
+			0,
+			5
+		)
 	).toHaveProperty('items.length', 2);
-	expect(addItem({ ...cart, items: Array(16).fill(line) }, search, product, 0)).toMatch('16件');
+	expect(addItem({ ...cart, items: Array(16).fill(line) }, search, product, 0, 5)).toMatch('16件');
+});
+it.each(['day_tent', 'overnight_tent'] as const)(
+	'changes only the matching %s line at the cart limit',
+	(kind) => {
+		const selection = { ...tent, kind };
+		const previous = {
+			...cart,
+			items: [
+				line,
+				selection,
+				...Array.from({ length: 14 }, (_, i) => ({
+					...line,
+					productID: 'aaaaaaaa-0000-4000-8000-' + String(i).padStart(12, '0')
+				}))
+			]
+		};
+		const request = { ...search, startsAt: selection.startsAt, endsAt: selection.endsAt, kind };
+		const offer = { ...product, id: selection.productID.toUpperCase(), kind, name: selection.name };
+		expect(addItem(previous, request, offer, 2, 3)).toBe(previous);
+		expect(addItem(previous, request, offer, 3, 3)).toEqual({
+			...previous,
+			items: previous.items.with(1, { ...selection, tents: 3 })
+		});
+		expect(previous.items[1].tents).toBe(2);
+	}
+);
+it('keeps search availability, facility, party, kind and both timestamps as boundaries for tent edits', () => {
+	const previous = { ...cart, items: [tent] };
+	const request = { ...search, startsAt: tent.startsAt, endsAt: tent.endsAt, kind: tent.kind };
+	const offer = { ...product, id: tent.productID, kind: tent.kind, name: tent.name };
+	for (const quantity of [0, -1, 1.5, 4, NaN]) {
+		expect(addItem(previous, request, offer, quantity, 3)).toMatch('張数');
+	}
+	expect(addItem(previous, { ...request, people: 2 }, offer, 3, 3)).toMatch('人数');
+	expect(addItem({ ...previous, facilityID: line.productID }, request, offer, 3, 3)).toMatch(
+		'施設'
+	);
+	expect(addItem(previous, { ...request, startsAt: '2032-12-31T07:00:00Z' }, offer, 3, 3)).toMatch(
+		'重なって'
+	);
+	expect(addItem(previous, { ...request, endsAt: '2033-01-01T03:00:00Z' }, offer, 3, 3)).toMatch(
+		'重なって'
+	);
+	expect(
+		addItem(previous, { ...request, kind: 'day_tent' }, { ...offer, kind: 'day_tent' }, 3, 3)
+	).toMatch('重なって');
 });
 it('covers checkout day in JST, independent of selection order, without letting midnight extend a day visit', () => {
 	expect(connectedDates([])).toBe(false);

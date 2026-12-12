@@ -27,14 +27,17 @@
 		if (!document.hidden) document.getElementById(target ? 'keep-cart' : 'cancel-cart')?.focus();
 	}
 
-	async function cancel() {
-		if (!confirming || confirming !== booking.progress || booking.busy) return;
-		confirming = null;
-		await booking.act('cancel');
-		await tick();
-		if (!document.hidden && document.activeElement === document.body && booking.notice) {
-			document.getElementById('cart')?.focus();
+	async function act(action: Parameters<BookingCart['act']>[0]) {
+		if (action === 'cancel') {
+			if (!confirming || confirming !== booking.progress || booking.busy) return;
+			confirming = null;
 		}
+		if (!(await booking.act(action))) return;
+		await tick();
+		if (document.hidden || document.activeElement !== document.body || booking.busy) return;
+		const destination =
+			action === 'cancel' ? 'cart' : booking.progress ? 'cart-result' : 'cart-notice';
+		document.getElementById(destination)?.focus();
 	}
 
 	const units = {
@@ -59,7 +62,7 @@
 				{cart.people}名 · {cart.items.length}件
 			</span>{/if}
 	</div>
-	<div aria-live="polite" aria-atomic="true">
+	<div id="cart-notice" tabindex="-1" aria-live="polite" aria-atomic="true">
 		{#if booking.notice}<p class="mt-4 rounded-xl bg-secondary p-3 text-sm leading-6">
 				{booking.notice}
 			</p>{/if}
@@ -123,8 +126,16 @@
 			{/each}
 		</ul>
 		{#if quote && booking.deadline}
-			<div class="border-t border-border pt-4">
-				<div class="flex flex-wrap items-baseline justify-between gap-2">
+			<div
+				id="cart-result"
+				tabindex="-1"
+				role="status"
+				aria-atomic="true"
+				aria-labelledby={stage === 'holding' ? 'cart-total' : 'cart-total cart-deadline'}
+				aria-describedby={booking.notice ? 'cart-notice cart-stage' : 'cart-stage'}
+				class="scroll-mt-4 rounded-xl border-t border-border pt-4"
+			>
+				<div id="cart-total" class="flex flex-wrap items-baseline justify-between gap-2">
 					<span class="font-semibold">合計</span><strong
 						class="text-2xl wrap-anywhere tabular-nums"
 					>
@@ -132,7 +143,7 @@
 					</strong>
 				</div>
 				{#if stage !== 'holding'}
-					<p class="mt-3 flex items-start gap-2 text-sm tabular-nums">
+					<p id="cart-deadline" class="mt-3 flex items-start gap-2 text-sm tabular-nums">
 						<Clock3 class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 						{held ? '仮押さえ' : '見積もり'}期限 {displayTime(
 							booking.deadline
@@ -141,7 +152,7 @@
 				{/if}
 			</div>
 		{/if}
-		<div aria-live="polite" class="mt-4 text-sm leading-6">
+		<div id="cart-stage" aria-live="polite" class="mt-4 text-sm leading-6">
 			{#if booking.busy && (stage === 'holding' || stage === 'reserving' || stage === 'cancelling')}
 				<p>結果が表示されるまでお待ちください。</p>
 			{:else if stage === 'holding'}
@@ -191,7 +202,7 @@
 				<Button
 					class="min-h-12 rounded-xl text-base"
 					disabled={booking.busy}
-					onclick={() => booking.act('quote')}
+					onclick={() => act('quote')}
 				>
 					見積もりを取得<ArrowRight aria-hidden="true" />
 				</Button>
@@ -199,7 +210,7 @@
 				<Button
 					class="min-h-12 rounded-xl text-base"
 					disabled={booking.busy}
-					onclick={() => booking.act('hold')}
+					onclick={() => act('hold')}
 				>
 					{stage === 'holding' ? '仮押さえを再試行' : '仮押さえする'}<ArrowRight
 						aria-hidden="true"
@@ -219,14 +230,16 @@
 					>
 						戻る
 					</Button>
-					<Button class="min-h-12" disabled={booking.busy} onclick={cancel}>取消を確定</Button>
+					<Button class="min-h-12" disabled={booking.busy} onclick={() => act('cancel')}>
+						取消を確定
+					</Button>
 				</div>
 			{:else}
 				{#if (stage === 'held' || stage === 'reserving') && !booking.expired}
 					<Button
 						class="min-h-12 rounded-xl text-base"
 						disabled={booking.busy}
-						onclick={() => booking.act('reserve')}
+						onclick={() => act('reserve')}
 					>
 						{stage === 'held' ? '支払い待ちの予約を作成' : '予約作成を再試行'}
 					</Button>

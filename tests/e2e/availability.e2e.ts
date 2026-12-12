@@ -69,7 +69,7 @@ test('overnight search focuses the invalid departure date and accepts a new year
 	await expect(result).toContainText('2033-01-01 10:15');
 	await expect(result).toContainText('定員 4名');
 	await expect(result).toContainText('1泊');
-	await expect(result).toContainText('残り 1張');
+	await expect(result).toContainText('残り 2張');
 	await expect(result).toContainText('予約や仮押さえはできません');
 	await expect(page.getByRole('alert')).toHaveCount(0);
 });
