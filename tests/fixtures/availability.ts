@@ -67,6 +67,20 @@ globalThis.fetch = async (input, init) => {
 
 	const offer = offers[products.findIndex((product) => product.id === productID)];
 	if (!offer) return new Response(null, { status: 404 });
+	if (
+		offer.kind === 'shared_sauna' &&
+		query.size === 3 &&
+		query.get('startsAt') === '2033-01-01T14:00:00Z' &&
+		query.get('endsAt') === '2033-01-01T15:00:00Z' &&
+		query.get('people') === '4'
+	) {
+		return Response.json({
+			unit: 'seats',
+			status: 'available',
+			remaining: 4,
+			guaranteed: false
+		} satisfies Availability);
+	}
 	const overnight = offer.kind === 'overnight_tent';
 	if (
 		query.size !== 3 ||

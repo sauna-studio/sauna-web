@@ -452,10 +452,223 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/facilities/{facilityID}/cart-quotes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Price a cart for the signed-in customer
+         * @description One facility and party size apply to all items. Use the same Tokyo business date, with later visits permitted during an overnight stay. Each interval uses whole UTC minutes, includes its start and excludes its end, and spans at most 366 days. Specify zero tents for a sauna or a positive tent count for a tent product. Prices, units, totals and the lifetime are determined by the server. The default quote lifetime is ten minutes, capped at the earliest start. Unexpected or repeated JSON keys and query parameters are rejected.
+         */
+        post: operations["createCartQuote"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/cart-quotes/{quoteID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Revalidate the signed-in customer's cart quote
+         * @description Recheck prices, sales conditions and availability without extending the original expiry. A missing, expired, invalidated or inaccessible quote returns the same 404 response. Query parameters and a request body are not accepted.
+         */
+        get: operations["getCartQuote"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/inventory-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Hold all items in a customer quote together
+         * @description Present a single Idempotency-Key UUID. Retry the same quote with the same key to retrieve the active hold without extending its expiry. A different quote cannot reuse that customer's key within the facility. Each customer may have only one active or pending-payment hold per facility. The default hold lifetime is fifteen minutes from allocation, capped at the earliest start. The server controls expiry and rechecks the quote before allocation. A hold does not confirm a reservation or collect payment. At most 256 individual seats or whole resources may be allocated per hold. Query parameters and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["createInventoryHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/reservations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create one pending reservation for the customer's entire hold
+         * @description The hold identifies the request. Retrying an active, unpaid reservation before payment starts returns the same reservation, prices and original hold deadline. The server uses the prices verified at allocation even if the quote has since expired. This operation cannot start payment or confirm a reservation. Query parameters and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["createReservation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/checkout-sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start or resume checkout for one pending reservation
+         * @description The server selects the amount and currency from the reservation and reuses the same payment attempt on retries. The expiresAt field is the original hold deadline. The hosted page may have a separate lifetime. Receiving a link or returning from checkout cannot confirm payment. Do not log or cache the link. Query parameters and unknown or duplicate JSON keys are rejected. The executable returns 503 while a payment gateway is unavailable.
+         */
+        post: operations["createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/inventory-holds/{holdID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a customer's entire hold before payment starts
+         * @description Release all inventory together and cancel the associated pending reservation, if any. Repeating a successful cancellation has no further effect. No request body or query parameters are accepted.
+         */
+        post: operations["cancelInventoryHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CheckoutSessionRequest: {
+            /** Format: uuid */
+            reservationID: string;
+        };
+        CheckoutSessionResponse: {
+            /** Format: uuid */
+            reservationID: string;
+            checkoutURL: string;
+            expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+        };
+        ReservationRequest: {
+            /** Format: uuid */
+            holdID: string;
+        };
+        PendingReservation: {
+            /** Format: uuid */
+            reservationID: string;
+            /** Format: uuid */
+            facilityID: string;
+            /** Format: uuid */
+            holdID: string;
+            /** @enum {string} */
+            status: "pending_payment";
+            /** @enum {string} */
+            paymentStatus: "not_started";
+            expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+            currency: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+        };
+        InventoryHoldRequest: {
+            /** Format: uuid */
+            quoteID: string;
+        };
+        InventoryHoldResponse: {
+            /** Format: uuid */
+            facilityID: string;
+            /** Format: uuid */
+            quoteID: string;
+            /** Format: uuid */
+            holdID: string;
+            createdAt: components["schemas"]["InventoryHoldTimestamp"];
+            expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+        };
+        /** @description UTC whole second. The hold includes createdAt and excludes expiresAt. */
+        InventoryHoldTimestamp: string;
+        InventoryHoldConflict: {
+            /** @enum {string} */
+            type: "about:blank";
+            /** @enum {string} */
+            title: "Conflict";
+            /** @enum {integer} */
+            status: 409;
+        };
+        CartQuoteRequest: {
+            people: number;
+            items: components["schemas"]["CartQuoteItemRequest"][];
+        };
+        CartQuoteItemRequest: {
+            /** Format: uuid */
+            productID: string;
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+            tents: number;
+        };
+        CartQuoteResponse: {
+            /** Format: uuid */
+            facilityID: string;
+            /** Format: uuid */
+            quoteID: string;
+            people: number;
+            issuedAt: components["schemas"]["CartQuoteTimestamp"];
+            expiresAt: components["schemas"]["CartQuoteTimestamp"];
+            currency: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+            /** @constant */
+            guaranteed: false;
+            items: components["schemas"]["CartQuoteItem"][];
+        };
+        CartQuoteItem: {
+            /** Format: uuid */
+            productID: string;
+            kind: components["schemas"]["ProductKind"];
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+            tents: number;
+            unitPriceMinor: components["schemas"]["CartAmountMinor"];
+            units: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+        };
+        /** @description Nonnegative Int64 value in minor currency units, encoded as decimal digits for exact transport. */
+        CartAmountMinor: string;
+        /** @description UTC whole second. The quote is valid from issuedAt up to but excluding expiresAt. */
+        CartQuoteTimestamp: string;
         /** @enum {string} */
         ProductKind: "private_sauna" | "shared_sauna" | "day_tent" | "overnight_tent";
         AvailabilityMinute: string;
@@ -2031,6 +2244,251 @@ export interface operations {
             401: components["responses"]["LocalFacilityUnauthorized"];
             403: components["responses"]["LocalFacilityForbidden"];
             404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    createCartQuote: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CartQuoteRequest"];
+            };
+        };
+        responses: {
+            /** @description An unexpired quote owned by the customer. Inventory is not held. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartQuoteResponse"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    getCartQuote: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+            };
+            path: {
+                facilityID: string;
+                quoteID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An unexpired quote owned by the customer. Inventory is not held. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CartQuoteResponse"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    createInventoryHold: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InventoryHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Active hold for all quote items. A retry returns the same hold and expiry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InventoryHoldResponse"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description Inventory or idempotency conflict. No partial allocation is returned. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    createReservation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReservationRequest"];
+            };
+        };
+        responses: {
+            /** @description Pending reservation for all items, including an eligible retry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PendingReservation"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description Hold no longer eligible for reservation. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    createCheckoutSession: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CheckoutSessionRequest"];
+            };
+        };
+        responses: {
+            /** @description Private hosted checkout link for this customer and reservation. */
+            200: {
+                headers: {
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckoutSessionResponse"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description Reservation or hold no longer eligible for checkout. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    cancelInventoryHold: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+                holdID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description All allocations for this hold have been cancelled. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description Hold no longer eligible for cancellation. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
             413: components["responses"]["LocalFacilityTooLarge"];
             429: components["responses"]["LocalFacilityRateLimited"];
             503: components["responses"]["LocalFacilityUnavailable"];

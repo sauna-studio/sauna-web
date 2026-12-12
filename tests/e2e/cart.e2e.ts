@@ -1,0 +1,272 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const facilityID = 'aaaaaaaa-0000-4000-8000-000000000001';
+const url =
+	'/availability?facilityID=' +
+	facilityID +
+	'&kind=overnight_tent&date=2032-12-31&start=15:30&endDate=2033-01-01&end=10:15&people=4';
+const item = {
+	productID: 'bbbbbbbb-0000-4000-8000-000000000006',
+	startsAt: '2032-12-31T06:30:00Z',
+	endsAt: '2033-01-01T01:15:00Z',
+	tents: 1
+};
+const quoteID = 'cccccccc-0000-4000-8000-000000000001';
+const holdID = 'cccccccc-0000-4000-8000-000000000002';
+const issuedAt = '2029-01-01T00:00:00Z';
+const quote = {
+	quoteID,
+	facilityID,
+	people: 4,
+	issuedAt,
+	expiresAt: '2029-01-01T00:10:00Z',
+	currency: 'JPY',
+	totalMinor: '1200',
+	guaranteed: false,
+	items: [
+		{ ...item, kind: 'overnight_tent', unitPriceMinor: '1200', units: '1', totalMinor: '1200' }
+	]
+};
+const hold = {
+	facilityID,
+	quoteID,
+	holdID,
+	createdAt: '2029-01-01T00:01:00Z',
+	expiresAt: '2029-01-01T00:16:00Z'
+};
+const reservation = {
+	facilityID,
+	holdID,
+	reservationID: 'cccccccc-0000-4000-8000-000000000003',
+	expiresAt: hold.expiresAt,
+	status: 'pending_payment',
+	paymentStatus: 'not_started',
+	currency: 'JPY',
+	totalMinor: '1200'
+};
+
+async function setup(page: Page) {
+	const cart = page.getByRole('region', { name: '予約カート' });
+	const click = (name: string) => cart.getByRole('button', { name, exact: true }).click();
+	const user = {
+		userID: 'ffffffff-0000-4000-8000-000000000001',
+		csrfToken: 'a'.repeat(43),
+		expiresAtUnixSeconds: 2100000000
+	};
+	await page.clock.setFixedTime(new Date(issuedAt));
+	await page.route('**/auth/api/auth/session', (route) => route.fulfill({ json: user }));
+	await page.goto(url);
+	await page.getByRole('button', { name: 'カートに追加' }).click();
+	await expect(cart).toContainText('林間テント');
+	return { cart, click, user };
+}
+
+test('lost replies survive reload and quote expiry without repeating a mutation automatically', async ({
+	page
+}) => {
+	const { cart, click, user } = await setup(page);
+	let key: string | undefined;
+	let holds = 0,
+		creations = 0,
+		cancellations = 0;
+	await page.route('**/booking/api/**', async (route) => {
+		const request = route.request();
+		const path = new URL(request.url()).pathname;
+		expect(request.method()).toBe('POST');
+		expect(request.headers()['x-sauna-csrf'] === user.csrfToken).toBe(true);
+		const base = '/booking/api/facilities/' + facilityID + '/';
+		if (path === base + 'cart-quotes') {
+			expect(request.postDataJSON()).toEqual({ people: 4, items: [item] });
+			return route.fulfill({ json: quote });
+		}
+		if (path === base + 'inventory-holds') {
+			expect(request.postDataJSON()).toEqual({ quoteID });
+			const id = request.headers()['idempotency-key'];
+			if (++holds === 1) {
+				key = id;
+				return route.abort();
+			}
+			expect(!!key && key === id).toBe(true);
+			return route.fulfill({ json: hold });
+		}
+		if (path === base + 'reservations') {
+			expect(request.postDataJSON()).toEqual({ holdID });
+			if (++creations === 1) return route.fulfill({ json: { ...reservation, totalMinor: '900' } });
+			return route.fulfill({ json: reservation });
+		}
+		expect(path).toBe(base + 'inventory-holds/' + holdID + '/cancel');
+		expect(request.postData()).toBeNull();
+		if (++cancellations === 1) return route.abort();
+		return route.fulfill({ status: 204 });
+	});
+	await click('見積もりを取得');
+	await expect(cart).toContainText('在庫を確保していません');
+	await expect(cart).toContainText('2029-01-01 09:10:00');
+	await click('仮押さえする');
+	await expect(cart).toContainText('処理結果を確認できません');
+	expect(
+		await page.evaluate(
+			(values) => {
+				const saved = sessionStorage.getItem('sauna.cart.v1');
+				return (
+					!!saved?.startsWith('v1.') && values.every((value) => value && !saved.includes(value))
+				);
+			},
+			[user.csrfToken, quoteID, facilityID, key]
+		)
+	).toBe(true);
+	await page.clock.setFixedTime(new Date('2029-01-01T00:11:00Z'));
+	await page.reload();
+	await expect(cart).toContainText('前回の操作');
+	expect(holds).toBe(1);
+	await click('仮押さえを再試行');
+	await expect(cart).toContainText('仮押さえ期限 2029-01-01 09:16:00');
+	await expect(page.getByRole('button', { name: 'カートに追加' })).toBeDisabled();
+	await click('支払い待ちの予約を作成');
+	await expect(cart).toContainText('処理結果を確認できません');
+	await expect(cart).not.toContainText('作成しました');
+	await page.reload();
+	await click('予約作成を再試行');
+	await expect(cart).toContainText('まだ予約は確定していません');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+		true
+	);
+	await click('予約を取り消す');
+	await click('戻る');
+	expect(cancellations).toBe(0);
+	await click('予約を取り消す');
+	await expect(cart.getByRole('button', { name: '取消を確定' })).toBeVisible();
+	await page.evaluate(() => {
+		window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+		window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+	});
+	await expect(cart).toContainText('前回の操作');
+	await expect(cart.getByRole('button', { name: '取消を確定' })).toHaveCount(0);
+	expect(cancellations).toBe(0);
+	await click('予約を取り消す');
+	await click('取消を確定');
+	await expect(cart).toContainText('処理結果を確認できません');
+	await page.reload();
+	await click('取消を再試行');
+	await click('取消を確定');
+	await expect(cart).toContainText('仮押さえを解除しました');
+	expect([holds, creations, cancellations]).toEqual([2, 2, 2]);
+	await click('林間テントを削除');
+	await expect(cart).not.toContainText('林間テント');
+});
+
+test('expired quotes require a new estimate, a rejected hold unlocks the cart', async ({
+	page
+}) => {
+	const { cart, click } = await setup(page);
+	let quotes = 0;
+	await page.route('**/booking/api/**', (route) => {
+		if (route.request().url().endsWith('/cart-quotes')) {
+			return route.fulfill({
+				json:
+					++quotes === 1
+						? quote
+						: { ...quote, issuedAt: quote.expiresAt, expiresAt: '2029-01-01T00:20:00Z' }
+			});
+		}
+		return route.fulfill({ status: 409, json: {} });
+	});
+	await click('見積もりを取得');
+	await expect(cart).toContainText('1,200円');
+	await page.clock.setFixedTime(new Date(quote.expiresAt));
+	await expect(cart).toContainText('見積もりの期限を過ぎました');
+	await expect(cart.getByRole('button', { name: '仮押さえする' })).toHaveCount(0);
+	await click('見積もりを取得');
+	await click('仮押さえする');
+	await expect(cart).toContainText('在庫が変わった');
+	await click('林間テントを削除');
+});
+
+test('a different session cannot recover a quote or access its selection', async ({ page }) => {
+	const { cart, click, user } = await setup(page);
+	await page.route('**/booking/api/**', (route) => route.fulfill({ json: quote }));
+	await click('見積もりを取得');
+	await expect(cart).toContainText('1,200円');
+	user.csrfToken = 'b'.repeat(43);
+	user.userID = 'ffffffff-0000-4000-8000-000000000002';
+	await page.reload();
+	await expect(cart).toContainText('アカウントが変わりました');
+	await expect(cart).not.toContainText('林間テント');
+	expect(await page.evaluate(() => sessionStorage.getItem('sauna.cart.v1') === null)).toBe(true);
+});
+
+test('anonymous visitors have to sign in to request a quote', async ({ page }) => {
+	const { cart, click } = await setup(page);
+	let sent = false;
+	await page.route('**/auth/api/auth/session', (route) => route.fulfill({ status: 403, json: {} }));
+	await page.route('**/booking/api/**', (route) => {
+		sent = true;
+		return route.abort();
+	});
+	await click('見積もりを取得');
+	await expect(cart.getByRole('link', { name: 'Passkeyでログイン' })).toHaveAttribute(
+		'href',
+		'/auth'
+	);
+	expect(sent).toBe(false);
+});
+
+test('cart combines an overnight stay with a sauna on the checkout date', async ({ page }) => {
+	const { cart, click } = await setup(page);
+	await page.goto(
+		'/availability?facilityID=' +
+			facilityID +
+			'&kind=shared_sauna&date=2033-01-01&start=23:00&end=00:00&people=4'
+	);
+	await expect(cart).toContainText('林間テント');
+	await page.getByRole('button', { name: 'カートに追加' }).click();
+	await expect(cart).toContainText('共用の間');
+	const shared = {
+		productID: 'bbbbbbbb-0000-4000-8000-000000000004',
+		startsAt: '2033-01-01T14:00:00Z',
+		endsAt: '2033-01-01T15:00:00Z',
+		tents: 0
+	};
+	await page.route('**/booking/api/**', (route) => {
+		expect(route.request().postDataJSON()).toEqual({ people: 4, items: [item, shared] });
+		return route.fulfill({
+			json: {
+				...quote,
+				totalMinor: '2000',
+				items: [
+					...quote.items,
+					{ ...shared, kind: 'shared_sauna', unitPriceMinor: '200', units: '4', totalMinor: '800' }
+				]
+			}
+		});
+	});
+	await click('見積もりを取得');
+	await expect(cart).toContainText('2,000円');
+	await expect(cart).toContainText('200円 × 4人枠');
+	await click('共用の間を削除');
+	await expect(cart).not.toContainText('2,000円');
+	await expect(cart.getByRole('button', { name: '見積もりを取得' })).toBeEnabled();
+});
+
+test('a changed session during a rejected request clears the previous account', async ({
+	page
+}) => {
+	const { cart, click, user } = await setup(page);
+	await page.route('**/booking/api/**', (route) => {
+		if (route.request().url().endsWith('cart-quotes')) return route.fulfill({ json: quote });
+		user.csrfToken = 'c'.repeat(43);
+		return route.fulfill({ status: 400, json: {} });
+	});
+	await click('見積もりを取得');
+	await click('仮押さえする');
+	await expect(cart).toContainText('アカウントが変わりました');
+	await expect(cart).not.toContainText('林間テント');
+});
+
+test('document headers prevent embedding before navigation into a booking', async ({ page }) => {
+	for (const path of ['/', '/auth', '/availability']) {
+		const response = await page.goto(path);
+		expect(response?.headers()['x-frame-options']).toBe('DENY');
+		expect(response?.headers()['content-security-policy']).toContain("frame-ancestors 'none'");
+	}
+});

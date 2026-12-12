@@ -21,10 +21,16 @@ CIはRepository policyに加え、Bunの型検査・lint・単体テスト・bui
 
 ## ローカルWeb基盤（2026-11-01）
 
-SvelteKit / Svelte 5 Runes / TypeScript / BunでローカルPasskey認証と本人のPasskey管理を実装しています。追加・失効には既存Passkeyでの新しい署名/UV確認が必要です。変更成功時は全セッションからログアウトし、再ログインを要求します。最後の有効なPasskeyは失効できません。予約・決済・施設や社員の業務管理、全Passkey喪失時の回復は未実装です。
+SvelteKit / Svelte 5 Runes / TypeScript / BunでローカルPasskey認証と本人のPasskey管理を実装しています。追加・失効には既存Passkeyでの新しい署名/UV確認が必要です。変更成功時は全セッションからログアウトし、再ログインを要求します。最後の有効なPasskeyは失効できません。決済・予約確定・施設や社員の業務管理、全Passkey喪失時の回復は未実装です。
 
 実行・検証手順と依存構成は [Local development](docs/LOCAL_DEVELOPMENT.md)、生成UIの出典は [UI provenance](docs/UI_PROVENANCE.md) を参照してください。
 
 ## 空き状況の検索
 
 ホームの「空き状況を調べる」から、指定施設の公開商品の定員・利用時間・残数を確認できます。検索では在庫を確保しません。[ローカルでの使い方と検証範囲](docs/LOCAL_DEVELOPMENT.md#availability)を参照してください。
+
+## 予約カート
+
+空きのあるサウナとテントを選び、Passkey でログインすると、料金の明細と合計を確認できます。同じ施設・人数で、宿泊中は出発日までの利用をまとめられます。見積もりは最長10分で、在庫は確保しません。仮押さえは同じ施設で1件、最長15分です。どちらも最初の利用開始時刻を超えません。
+
+ローカル環境で支払い待ちの予約作成と決済前の取消まで試せます。**予約はまだ確定しません。** 変更する場合は、同じタブで先に仮押さえを解除してください。[カートの動作](docs/LOCAL_DEVELOPMENT.md#booking-cart)と[使い捨てDBでの結合試験](tests/auth/README.md)を参照してください。

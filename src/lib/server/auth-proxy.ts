@@ -1,7 +1,8 @@
+import { bodyLimit, boundedBody, discard } from './proxy-body.js';
+
 // Server-only, local development BFF. Never accepts an upstream URL from a request.
 export const authOrigin = 'http://localhost:5173';
 const profile = 'customer';
-const limit = 128 * 1024;
 const methods = new Map([
 	['auth/passkeys', 'GET'],
 	['auth/passkeys/addition/authorization/options', 'POST'],
@@ -23,46 +24,6 @@ function failure(status: number): Response {
 		{ message: '認証リクエストを完了できませんでした。' },
 		{ status, headers: { 'Cache-Control': 'no-store' } }
 	);
-}
-function discard(body: ReadableStream<Uint8Array> | null): void {
-	void body?.cancel().catch(() => {});
-}
-async function boundedBody(
-	body: ReadableStream<Uint8Array> | null,
-	signal: AbortSignal
-): Promise<Uint8Array> {
-	if (!body) return new Uint8Array();
-	signal.throwIfAborted();
-	const reader = body.getReader();
-	const abort = () => {
-		void reader.cancel().catch(() => {});
-	};
-	signal.addEventListener('abort', abort, { once: true });
-	const chunks: Uint8Array[] = [];
-	let size = 0;
-	try {
-		while (true) {
-			const next = await reader.read();
-			signal.throwIfAborted();
-			if (next.done) break;
-			size += next.value.byteLength;
-			if (size > limit) {
-				void reader.cancel().catch(() => {});
-				throw new Error('bounded body');
-			}
-			chunks.push(next.value);
-		}
-	} finally {
-		signal.removeEventListener('abort', abort);
-		reader.releaseLock();
-	}
-	const result = new Uint8Array(size);
-	let offset = 0;
-	for (const chunk of chunks) {
-		result.set(chunk, offset);
-		offset += chunk.byteLength;
-	}
-	return result;
 }
 export async function proxyAuthentication(
 	request: Request,
@@ -102,7 +63,7 @@ export async function proxyAuthentication(
 		headers.set('X-Sauna-CSRF', csrf);
 	}
 	const declared = request.headers.get('Content-Length');
-	if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > limit))
+	if (declared !== null && (!/^\d+$/.test(declared) || Number(declared) > bodyLimit))
 		return failure(413);
 	if (request.headers.has('Content-Encoding')) return failure(400);
 	const signal = AbortSignal.any([request.signal, AbortSignal.timeout(10_000)]);
