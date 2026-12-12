@@ -5,9 +5,7 @@ test('Japanese shell, Vintage/Pumpkin theme and responsive layout', async ({ pag
 	page.on('pageerror', (error) => errors.push(error.message));
 	await page.goto('/');
 	await expect(page.getByRole('heading', { level: 1 })).toHaveText('川のそばで、ひと息。');
-	await expect(
-		page.getByText('この画面では予約・空き状況の確認・決済はできません。')
-	).toBeVisible();
+	await expect(page.getByText('空き状況を検索できます。予約と決済は準備中です。')).toBeVisible();
 	await expect(page.locator('.app-shell')).toHaveCSS('background-color', 'rgb(230, 226, 218)');
 	await page.getByRole('button', { name: 'ダークテーマに切り替え' }).click();
 	await expect(page.locator('.app-shell')).toHaveCSS('background-color', 'rgb(41, 46, 51)');
