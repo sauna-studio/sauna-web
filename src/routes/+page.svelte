@@ -81,8 +81,11 @@
 				</p>
 				<Badge variant="secondary" class="mt-7">予約サービスは準備中です</Badge>
 				<p class="mt-3 text-sm leading-6 text-muted-foreground">
-					この画面では予約・空き状況の確認・決済はできません。
+					空き状況を検索できます。予約と決済は準備中です。
 				</p>
+				<Button href={resolve('/availability')} class="mt-6 min-h-12 px-6 text-base">
+					空き状況を調べる <ArrowRight aria-hidden="true" />
+				</Button>
 			</div>
 			<div
 				class="river-art relative flex aspect-[5/4] items-center justify-center overflow-hidden rounded-[2rem] border border-border bg-secondary"
