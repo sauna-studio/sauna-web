@@ -10,6 +10,8 @@
 		"prettier.config.js",
 		"eslint.config.js",
 		"playwright.config.ts",
+		"playwright.browsers.config.ts",
+		"tests/e2e",
 		"scripts",
 		"playwright.auth.config.ts"
 	]

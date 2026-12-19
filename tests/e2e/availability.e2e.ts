@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
+import { navigationKeys } from './keyboard';
 
 test.use({ timezoneId: 'America/Los_Angeles' });
 
@@ -16,22 +17,25 @@ async function fillDayVisit(page: Page) {
 }
 
 test('keyboard search through midnight JST shows too few shared seats even with seats left', async ({
-	page
+	page,
+	browserName
 }) => {
+	const keys = await navigationKeys(page, browserName);
 	await page.goto(entry);
 	const facility = page.getByLabel('施設ID');
 	await expect(facility).toHaveValue(facilityID);
-	await facility.press('Tab');
+	await facility.press(keys.forward);
 	await expect(page.getByRole('radio', { name: '貸切サウナ' })).toBeFocused();
 	await page.keyboard.press('ArrowRight');
 	await expect(page.getByRole('radio', { name: '共用サウナ' })).toBeChecked();
 	await expect(page.getByLabel('出発日')).toBeHidden();
 	await fillDayVisit(page);
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(submit(page)).toBeFocused();
-	await page.keyboard.press('Shift+Tab');
+	await page.keyboard.press(keys.backward);
 	await expect(page.getByLabel('人数')).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
+	await expect(submit(page)).toBeFocused();
 	await page.keyboard.press('Enter');
 
 	const result = results(page);
