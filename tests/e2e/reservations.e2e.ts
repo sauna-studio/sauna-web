@@ -109,6 +109,8 @@ test('a customer can review exact charges and confirm cancellation without persi
 	await page.keyboard.press(keys.forward);
 	await expect(panel.getByRole('button', { name: '一覧に戻る' })).toBeFocused();
 	await page.keyboard.press(keys.forward);
+	await expect(panel.getByRole('button', { name: 'Stripe のテスト決済へ進む' })).toBeFocused();
+	await page.keyboard.press(keys.forward);
 	await expect(cancel).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(back).toBeFocused();
@@ -128,6 +130,7 @@ test('a customer can review exact charges and confirm cancellation without persi
 	await open.click();
 	await expect(panel).toContainText('取り消されました');
 	await expect(cancel).toHaveCount(0);
+	await expect(panel.getByRole('button', { name: /テスト決済/ })).toHaveCount(0);
 	expect(writes()).toBe(1);
 });
 
@@ -161,10 +164,239 @@ test('switching tabs discards the pending confirmation and the deadline prevents
 	await cancel.click();
 	await page.clock.setFixedTime(new Date(summary.expiresAt));
 	await expect(page.getByText('期限切れ', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: /テスト決済/ })).toHaveCount(0);
 	await expect(confirm).toHaveCount(0);
 	await expect(cancel).toHaveCount(0);
 	expect(writes()).toBe(0);
 });
+
+const checkoutPath = '/booking/api/facilities/' + facilityID + '/checkout-sessions';
+const checkoutLink = {
+	reservationID,
+	expiresAt: summary.expiresAt,
+	checkoutURL: 'https://checkout.stripe.com/c/pay/cs_test_synthetic#sample'
+};
+
+async function openForCheckout(page: Page) {
+	const view = await visit(page);
+	await view.show.click();
+	await view.open.click();
+	const pay = page.getByRole('button', { name: 'Stripe のテスト決済へ進む' });
+	await expect(pay).toBeEnabled();
+	return { ...view, pay };
+}
+
+test('only one explicit payment request opens the matching test session without a referrer', async ({
+	page
+}) => {
+	const { pay, user, writes } = await openForCheckout(page);
+	let requests = 0;
+	let visits = 0;
+	await page.route('**' + checkoutPath, async (route) => {
+		requests++;
+		const request = route.request();
+		expect(request.method()).toBe('POST');
+		expect(request.postDataJSON()).toEqual({ reservationID });
+		expect(request.headers()['x-sauna-csrf'] === user.csrfToken).toBe(true);
+		expect(request.headers()['idempotency-key']).toBeUndefined();
+		await route.fulfill({ json: checkoutLink, headers: { 'Cache-Control': 'no-store' } });
+	});
+	await page.route('https://checkout.stripe.com/**', async (route) => {
+		visits++;
+		expect(route.request().isNavigationRequest()).toBe(true);
+		expect(route.request().headers().referer).toBeUndefined();
+		expect(route.request().headers()['x-sauna-csrf']).toBeUndefined();
+		await route.fulfill({ contentType: 'text/html', body: '<title>Test checkout</title>' });
+	});
+	await page.evaluate(() => {
+		const button = document.querySelector<HTMLButtonElement>(
+			'button[aria-describedby="checkout-info"]'
+		)!;
+		button.click();
+		button.click();
+	});
+	await expect(page).toHaveTitle('Test checkout');
+	expect(page.url() === checkoutLink.checkoutURL).toBe(true);
+	expect(visits).toBe(1);
+	expect(requests).toBe(1);
+	expect(writes()).toBe(0);
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: '決済前の予約' })).toBeVisible();
+	await expect(pay).toHaveCount(0);
+	await expect(page.locator('#notice')).not.toContainText('移動します');
+	// Navigating away saves the router's own scroll and history entries.
+	expect(
+		await page.evaluate(
+			(markers) =>
+				localStorage.length === 0 &&
+				Object.keys(sessionStorage).every((name) => name.startsWith('sveltekit:')) &&
+				markers.every((marker) => !JSON.stringify(sessionStorage).includes(marker)),
+			[
+				reservationID,
+				holdID,
+				'cs_test_synthetic',
+				'checkout.stripe.com',
+				user.csrfToken,
+				'川辺のテント'
+			]
+		)
+	).toBe(true);
+	for (const suffix of ['', '?success=true&reservationID=' + reservationID, '?cancelled=true']) {
+		await page.goto('/reservations' + suffix);
+		await expect(page.getByRole('button', { name: '予約を表示' })).toBeEnabled();
+		await expect(page.getByText(/決済や予約の確定状況はこの画面には表示されません/)).toBeVisible();
+		await expect(page.getByText(/予約が確定|予約を取り消しました|支払いが完了/)).toHaveCount(0);
+		await expect(pay).toHaveCount(0);
+	}
+	expect(requests).toBe(1);
+	expect(writes()).toBe(0);
+});
+
+test('an invalid reply or unavailable gateway cannot expose a link, retain a stale cancellation or retry on reload', async ({
+	page
+}) => {
+	const { pay, show, open, cancel, writes } = await openForCheckout(page);
+	let requests = 0;
+	let visits = 0;
+	await page.route('https://**', (route) => {
+		visits++;
+		return route.abort();
+	});
+	for (const reply of [
+		{ ...checkoutLink, reservationID: holdID },
+		{ ...checkoutLink, expiresAt: '2031-01-01T01:16:00Z' },
+		{ ...checkoutLink, checkoutURL: 'https://elsewhere.invalid/c/pay/cs_test_synthetic' },
+		null
+	]) {
+		await page.route(
+			'**' + checkoutPath,
+			async (route) => {
+				requests++;
+				await route.fulfill({ status: reply ? 200 : 503, json: reply ?? checkoutLink });
+			},
+			{ times: 1 }
+		);
+		await pay.click();
+		await expect(page.locator('#notice')).toContainText('支払い状況は未確認');
+		expect((await page.content()).includes('cs_test_synthetic')).toBe(false);
+		await expect(cancel).toHaveCount(0);
+		await show.click();
+		await open.click();
+	}
+	await page.reload();
+	await expect(show).toBeEnabled();
+	expect(requests).toBe(4);
+	expect(visits).toBe(0);
+	expect(writes()).toBe(0);
+});
+
+test('a checkout conflict closes stale actions without navigation or retries', async ({ page }) => {
+	const { pay, show, cancel, writes } = await openForCheckout(page);
+	let requests = 0;
+	let visits = 0;
+	await page.route('https://**', (route) => {
+		visits++;
+		return route.abort();
+	});
+	await page.route('**' + checkoutPath, (route) => {
+		requests++;
+		return route.fulfill({ status: 409, json: checkoutLink });
+	});
+	await pay.click();
+	await expect(page.locator('#notice')).toContainText('状態が変わりました');
+	await expect(cancel).toHaveCount(0);
+	await expect(pay).toHaveCount(0);
+	expect((await page.content()).includes('cs_test_synthetic')).toBe(false);
+	await page.reload();
+	await expect(show).toBeEnabled();
+	expect(requests).toBe(1);
+	expect(writes()).toBe(0);
+	expect(visits).toBe(0);
+});
+
+for (const state of ['idle', 'busy']) {
+	test(`leaving the page stops ${state} checkout while the next page is still loading`, async ({
+		page
+	}) => {
+		const { pay, show, cancel } = await openForCheckout(page);
+		const payment = Promise.withResolvers<void>();
+		const nextPage = Promise.withResolvers<void>();
+		let visits = 0;
+		await page.route('https://**', (route) => {
+			visits++;
+			return route.abort();
+		});
+		await page.route('**' + checkoutPath, async (route) => {
+			await payment.promise;
+			await route.fulfill({ json: checkoutLink });
+		});
+		await page.route('**/availability/__data.json*', async (route) => {
+			await nextPage.promise;
+			await route.continue();
+		});
+		try {
+			if (state === 'busy') {
+				const started = page.waitForRequest('**' + checkoutPath);
+				await pay.click();
+				await started;
+			}
+			const loading = page.waitForRequest('**/availability/__data.json*', { timeout: 5000 });
+			await page
+				.getByRole('link', { name: '空き状況を調べる' })
+				.evaluate((link) => (link as HTMLAnchorElement).click());
+			await loading;
+			await expect(pay).toHaveCount(0);
+			await expect(cancel).toHaveCount(0);
+			await expect(show).toBeDisabled();
+			payment.resolve();
+			await expect(page.locator('#notice')).not.toContainText('移動します');
+		} finally {
+			payment.resolve();
+			nextPage.resolve();
+		}
+		await expect(page).toHaveURL(/\/availability$/);
+		expect(visits).toBe(0);
+	});
+}
+
+test('changing user before checkout prevents the request', async ({ page }) => {
+	const { user, pay } = await openForCheckout(page);
+	let attempts = 0;
+	await page.route('**' + checkoutPath, (route) => {
+		attempts++;
+		return route.abort();
+	});
+	user.csrfToken = 'b'.repeat(43);
+	await pay.click();
+	await expect(page.locator('#notice')).toContainText('ログインが必要です');
+	expect(attempts).toBe(0);
+});
+
+for (const changed of ['session', 'deadline', 'blur', 'facility']) {
+	test(`a change to ${changed} during checkout prevents late navigation`, async ({ page }) => {
+		const { user, pay, cancel } = await openForCheckout(page);
+		let visits = 0;
+		await page.route('https://**', (route) => {
+			visits++;
+			return route.abort();
+		});
+		await page.route('**' + checkoutPath, async (route) => {
+			if (changed === 'session') user.userID = facilityID;
+			if (changed === 'deadline') await page.clock.setFixedTime(new Date(summary.expiresAt));
+			if (changed === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
+			if (changed === 'facility') await page.getByLabel('施設ID').fill(holdID);
+			await route.fulfill({ json: checkoutLink });
+		});
+		await pay.click();
+		await expect(pay).toHaveCount(0);
+		await expect(cancel).toHaveCount(0);
+		if (changed === 'session')
+			await expect(page.locator('#notice')).toContainText('ログインが必要です');
+		if (changed === 'deadline') await expect(page.locator('#notice')).toContainText('期限');
+		await expect(page.getByRole('button', { name: '予約を表示' })).toBeEnabled();
+		expect(visits).toBe(0);
+	});
+}
 
 test('facility edits clear data, empty pages and expired cursors do not keep old records', async ({
 	page
@@ -226,7 +458,7 @@ test('mismatched details and indeterminate cancellations never show success or o
 		return route.abort();
 	});
 	await confirm.click();
-	await expect(page.getByText(/取消の結果を確認できません/)).toBeVisible();
+	await expect(page.locator('#notice')).toContainText('取消の結果を確認できません');
 	await expect(page.getByText(/予約を取り消しました/)).toHaveCount(0);
 	await page.reload();
 	await expect(show).toBeEnabled();

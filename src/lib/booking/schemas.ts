@@ -3,6 +3,22 @@ import type { components } from '#lib/api/schema.js';
 
 type Schemas = components['schemas'];
 const timestamp = z.iso.datetime({ precision: 0 });
+export const checkoutRequestSchema = z.strictObject({
+	reservationID: z.guid()
+}) satisfies z.ZodType<Schemas['CheckoutSessionRequest']>;
+
+// The URL parser normalizes ports and path components. Check the original
+// authority and session path before the browser has a chance to rewrite them.
+export const checkoutSchema = z.strictObject({
+	reservationID: z.guid(),
+	expiresAt: timestamp,
+	checkoutURL: z
+		.string()
+		.max(4096)
+		.regex(/^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_[A-Za-z0-9_-]{1,247}(?:[?#][!-~]*)?$/)
+		.refine((value) => !value.includes('\\') && !/\s/.test(value))
+}) satisfies z.ZodType<Schemas['CheckoutSessionResponse']>;
+
 const minute = timestamp.endsWith(':00Z');
 const currency = z.string().regex(/^[A-Z]{3}$/);
 const people = z.int32().positive();

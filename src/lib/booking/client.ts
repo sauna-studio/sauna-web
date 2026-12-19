@@ -10,6 +10,7 @@ import {
 	type Hold
 } from './cart.js';
 import {
+	checkoutSchema,
 	quoteSchema,
 	holdSchema,
 	reservationSchema,
@@ -125,6 +126,29 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 			)
 				throw new BookingFailure(503);
 			return detail;
+		},
+		async checkout(selected: Summary) {
+			if (
+				!sameID(selected.facilityID, facilityID) ||
+				selected.status !== 'pending_payment' ||
+				selected.paymentStatus !== 'not_started' ||
+				selected.totalMinor === '0' ||
+				Date.now() >= Date.parse(selected.expiresAt)
+			)
+				throw new BookingFailure(409);
+			const { response, data } = await api.POST('/facilities/{facilityID}/checkout-sessions', {
+				params: { path, header },
+				body: { reservationID: selected.reservationID }
+			});
+			verify(response);
+			const result = checkoutSchema.safeParse(data);
+			if (
+				!result.success ||
+				!sameID(result.data.reservationID, selected.reservationID) ||
+				result.data.expiresAt !== selected.expiresAt
+			)
+				throw new BookingFailure(503);
+			return result.data.checkoutURL;
 		},
 		async cancel(hold: Pick<Hold, 'facilityID' | 'holdID'>) {
 			if (!sameID(facilityID, hold.facilityID)) throw new BookingFailure(400);
