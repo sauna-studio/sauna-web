@@ -137,6 +137,7 @@
 							<Label for="guests" class="mb-2">プレビュー人数</Label><Input
 								id="guests"
 								name="guests"
+								autocomplete="off"
 								type="number"
 								min="1"
 								max="12"
