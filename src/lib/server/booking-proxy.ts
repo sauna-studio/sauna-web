@@ -1,5 +1,7 @@
 import { z } from 'zod';
 import {
+	checkoutRequestSchema,
+	checkoutSchema,
 	holdSchema,
 	quoteRequestSchema,
 	quoteSchema,
@@ -19,6 +21,7 @@ const responseHeaders = {
 	'X-Content-Type-Options': 'nosniff'
 };
 const operations = {
+	'checkout-sessions': { input: checkoutRequestSchema, output: checkoutSchema },
 	'cart-quotes': { input: quoteRequestSchema, output: quoteSchema },
 	'inventory-holds': { input: z.strictObject({ quoteID: guid }), output: holdSchema },
 	reservations: { input: z.strictObject({ holdID: guid }), output: reservationSchema }
@@ -90,7 +93,10 @@ function route(method: string, url: URL, path: string) {
 	if (method !== 'POST' || url.search) return null;
 	if (
 		parts.length === 3 &&
-		(resource === 'cart-quotes' || resource === 'inventory-holds' || resource === 'reservations')
+		(resource === 'cart-quotes' ||
+			resource === 'inventory-holds' ||
+			resource === 'reservations' ||
+			resource === 'checkout-sessions')
 	)
 		return { facilityID, resource, operation: operations[resource] };
 	if (
@@ -175,10 +181,13 @@ export async function proxyBooking(
 	} catch {
 		return failure(signal.aborted ? 503 : 413);
 	}
+	let checkoutID: string | undefined;
 	if (target.operation?.input) {
 		if (!jsonType(input)) return failure(400);
 		try {
-			if (!target.operation.input.safeParse(decode(body)).success) return failure(400);
+			const parsed = target.operation.input.safeParse(decode(body));
+			if (!parsed.success) return failure(400);
+			if ('reservationID' in parsed.data) checkoutID = parsed.data.reservationID;
 		} catch {
 			return failure(400);
 		}
@@ -212,6 +221,10 @@ export async function proxyBooking(
 		);
 		if (
 			!result.success ||
+			('checkoutURL' in result.data &&
+				(upstream.headers.get('Cache-Control')?.toLowerCase() !== 'no-store' ||
+					result.data.reservationID.toLowerCase() !== checkoutID?.toLowerCase() ||
+					Date.parse(result.data.expiresAt) <= Date.now())) ||
 			('facilityID' in result.data &&
 				result.data.facilityID.toLowerCase() !== target.facilityID.toLowerCase())
 		)

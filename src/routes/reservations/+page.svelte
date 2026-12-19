@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { onMount, tick } from 'svelte';
+	import { beforeNavigate } from '$app/navigation';
+	import { navigating } from '$app/state';
 	import { resolve } from '$app/paths';
 	import {
 		Waves,
@@ -17,6 +19,8 @@
 
 	let { data }: PageProps = $props();
 	const history = new Reservations();
+	// The old page stays interactive while the next route is loading.
+	beforeNavigate(() => history.reset());
 	let ready = $state(false);
 	onMount(() => {
 		history.facility = data.facilityID;
@@ -32,6 +36,7 @@
 			: '支払い待ち';
 	}
 	async function show(action: Parameters<Reservations['run']>[0]) {
+		if (navigating.to) return;
 		await history.run(action);
 		await tick();
 		if (action.type === 'cancel' && document.activeElement !== document.body) return;
@@ -54,6 +59,7 @@
 
 <svelte:head>
 	<title>決済前の予約 | Sauna Studio</title><meta name="robots" content="noindex" />
+	<meta name="referrer" content="no-referrer" />
 </svelte:head>
 <div class="booking-page min-h-screen bg-background text-foreground">
 	<a class="skip-link" href="#main">本文へ移動</a>
@@ -78,6 +84,10 @@
 			<h1 class="text-3xl font-semibold tracking-tight">決済前の予約</h1>
 			<p class="mt-3 text-sm leading-6 text-muted-foreground">
 				ログイン中のご本人が作成した予約を施設ごとに確認できます。仮押さえのみのものや、決済手続きを開始した予約は表示されません。
+			</p>
+			<p class="mt-3 border-l-2 border-primary pl-3 text-sm leading-6">
+				<strong>Stripe から戻った方へ</strong><br />
+				決済や予約の確定状況はこの画面には表示されません。予約が一覧にない場合は施設にご確認ください。
 			</p>
 		</div>
 		<form
@@ -105,7 +115,7 @@
 				/>
 			</label>
 			<Button
-				disabled={!ready || history.busy}
+				disabled={!ready || history.busy || !!navigating.to}
 				type="submit"
 				class="min-h-12 grow rounded-xl sm:grow-0"
 			>
@@ -187,7 +197,7 @@
 										19
 									)}（日本時間）
 								</p>
-								<p>予約は未確定です。ここでは決済できません。</p>
+								<p>予約は未確定です。</p>
 								{#if history.confirming === selected}
 									{@const target = selected}
 									<p id="cancel-question" class="mt-5 font-semibold">
@@ -213,8 +223,22 @@
 										</Button>
 									</div>
 								{:else}
+									{@const target = selected}
+									{#if target.totalMinor !== '0'}
+										<p id="checkout-info" class="mt-3 text-muted-foreground">
+											決済を始めると、この一覧からは予約を確認・取消できなくなります。
+										</p>
+										<Button
+											class="mt-3 min-h-12 w-full"
+											disabled={history.busy}
+											aria-describedby="checkout-info"
+											onclick={() => show({ type: 'checkout', selected: target })}
+										>
+											Stripe のテスト決済へ進む <ArrowRight aria-hidden="true" />
+										</Button>
+									{/if}
 									<Button
-										class="mt-4 min-h-12 w-full"
+										class="mt-3 min-h-12 w-full"
 										variant="outline"
 										disabled={history.busy}
 										id="cancel-booking"

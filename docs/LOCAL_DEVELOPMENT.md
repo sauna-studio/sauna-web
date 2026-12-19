@@ -42,7 +42,7 @@ OpenAPI snapshots come from sauna-api/Sources/SaunaAPIContract/openapi.yaml. Reg
 
 ## Scope and review gates
 
-Customers can register and then sign in using a signed assertion; registration alone creates no session. Staff UI denies anonymous enrollment; authenticated users may manage only their own Passkeys. Workspace membership, facility management authorization, reservation confirmation and payment remain unimplemented. Authentication does not unlock those operations. In-memory session metadata is cleared on expiry.
+Customers can register and then sign in using a signed assertion. Registration alone creates no session. Staff UI denies anonymous enrollment; authenticated users may manage only their own Passkeys. Workspace membership, facility management authorization, reservation confirmation and live payments remain unimplemented. Authentication does not unlock those operations. In-memory session metadata is cleared on expiry.
 
 See LOCAL_VALIDATION.md for actual local test evidence, including three successful real-browser repetitions per profile. Mobile Playwright means Chromium viewport emulation, not Safari/iOS validation. Safari MCP is not connected, and real platform authenticators remain unverified. Production deployment and external API authorization have not been performed.
 
@@ -74,9 +74,9 @@ Before holding inventory, a matching tent search lets the customer replace the t
 
 The cart makes the total and applicable deadline the accessible name of the result and describes the operation state separately. Keyboard users can Tab from a result to the next available action. A delayed response leaves focus on a field selected while waiting. The cart tests cover these behaviors on desktop and mobile-width Chromium. Screen readers and physical devices require separate checks.
 
-The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations and cancellation, and GET requests for pre-checkout reservations and their details. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
+The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations, cancellation and test checkout sessions, and GET requests for pre-checkout reservations and their details. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
 
-If a response is lost, reload the same tab and retry explicitly. An uncertain hold uses its original idempotency key even past the quote deadline. Reloading performs no mutation. Restored data reflects the last known result. Closing the tab, clearing its storage or losing the session can prevent recovery and does not cancel a server-side hold. Use the customer reservations page to look up created reservations. There is no checkout or payment confirmation here.
+If a response is lost, reload the same tab and retry explicitly. An uncertain hold uses its original idempotency key even past the quote deadline. Reloading performs no mutation. Restored data reflects the last known result. Closing the tab, clearing its storage or losing the session can prevent recovery and does not cancel a server-side hold. Use the customer reservations page to look up created reservations. Checkout starts only from a reservation detail. The cart cannot report the payment outcome.
 
 `bun run test:e2e` exercises synthetic cart states in desktop and mobile-width Chromium. [The local integration test](../tests/auth/README.md) requires a fresh disposable PostgreSQL 18 database, the real loopback API and a virtual authenticator. It runs separately from public CI.
 
@@ -87,3 +87,11 @@ Open `/reservations` and enter the public facility ID or follow the link from th
 Details show the saved item order, product names, times in Japan, billing quantities and integer amounts. Cancel only from a pending, unexpired detail after explicit confirmation. A cancelled or expired record is read-only. Expiry alone does not prove stock release. A lost cancellation response requires another lookup. The page never automatically repeats a cancellation.
 
 The page keeps all reservation data in memory. Switching away, login changes, invalid sessions, failed reads and facility edits discard the list, details and confirmation. An already open cart in another tab may reflect an earlier operation. Look up the latest state before acting. No reservation history data is saved to the address bar, localStorage or sessionStorage.
+
+## Test checkout
+
+The customer explicitly starts checkout from a pending, positive-amount reservation before the hold expires. The booking proxy forwards only the reservation ID in the request body to the fixed API. The proxy and browser validate the private test URL and the reservation ID. The browser also verifies the original deadline and the customer session again before navigation. A matching cart in the current tab is discarded after a valid response. Other drafts are kept.
+
+Success and cancellation both return to `/reservations`. Query parameters never establish a payment or cancellation. Reloading or returning to the page sends no payment request. A lost response can mean the attempt already exists and the reservation no longer appears in this list. The customer cannot determine the outcome from this page.
+
+The default API executable has no payment gateway and returns 503 after checking the session. Run the [isolated cart test](../tests/auth/README.md) to verify this path. Public browser tests intercept a synthetic test URL before it leaves the browser. Do not use a real payment link, Stripe key or customer account.

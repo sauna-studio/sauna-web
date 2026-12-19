@@ -113,6 +113,7 @@ test('customer changes tent count, requotes, holds and cancels a two-night stay 
 		expect(statuses).toEqual([200, 200, 200, 200]);
 		// A fresh tab shares the session cookie without inheriting the cart.
 		const history = await context.newPage();
+		await history.route('https://**', (route) => route.abort());
 		history.setDefaultTimeout(6500);
 		const reads: number[] = [];
 		history.on('response', (response) => {
@@ -134,6 +135,11 @@ test('customer changes tent count, requotes, holds and cancels a two-night stay 
 			await expect(lines.filter({ hasText: tent })).toContainText('500円 × 4（課金数量）');
 			await expect(lines.filter({ hasText: sauna })).toContainText('200円 × 6（課金数量）');
 			await expect(detail).toContainText('3,200円');
+			await detail.getByRole('button', { name: 'Stripe のテスト決済へ進む' }).click();
+			await expect(history.locator('#notice')).toContainText('支払い状況は未確認');
+			await expect(detail).toHaveCount(0);
+			await submit.click();
+			await history.getByRole('button', { name: /支払い待ち.*明細を見る/ }).click();
 			await detail.getByRole('button', { name: '予約を取り消す' }).click();
 			await detail.getByRole('button', { name: '取消を確定' }).click();
 			await expect(history.getByText(/予約を取り消しました/)).toBeVisible();
@@ -141,7 +147,7 @@ test('customer changes tent count, requotes, holds and cancels a two-night stay 
 			await history.getByRole('button', { name: /取消済み.*明細を見る/ }).click();
 			await expect(detail).toContainText('この予約は取り消されました');
 			await expect(detail.getByRole('button', { name: '予約を取り消す' })).toHaveCount(0);
-			expect(reads).toEqual([200, 200, 204, 200, 200]);
+			expect(reads).toEqual([200, 200, 503, 200, 200, 204, 200, 200]);
 		} finally {
 			await history.close();
 		}

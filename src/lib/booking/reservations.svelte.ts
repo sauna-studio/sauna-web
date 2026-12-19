@@ -10,6 +10,7 @@ type Detail = components['schemas']['ReservationDetail'];
 type Action =
 	| { type: 'list'; before?: string }
 	| { type: 'detail'; selected: Summary }
+	| { type: 'checkout'; selected: Summary }
 	| { type: 'cancel'; selected: Summary };
 
 export class Reservations {
@@ -98,8 +99,10 @@ export class Reservations {
 		}
 		if (action.type === 'detail' && !this.page?.reservations.includes(action.selected)) return;
 		if (
-			action.type === 'cancel' &&
-			(this.confirming !== action.selected ||
+			(action.type === 'cancel' || action.type === 'checkout') &&
+			((action.type === 'cancel'
+				? this.confirming !== action.selected
+				: this.confirming !== null) ||
 				this.detail?.reservation !== action.selected ||
 				action.selected.status !== 'pending_payment')
 		)
@@ -139,9 +142,30 @@ export class Reservations {
 					this.notice = '仮押さえ期限を過ぎました。再検索して状態を確認してください。';
 					return;
 				}
+				if (action.type === 'checkout') {
+					const destination = await api.checkout(action.selected);
+					signal.throwIfAborted();
+					await forgetMatchingCart(action.selected, session.csrfToken, signal);
+					await this.authorize(signal);
+					if (
+						this.detail?.reservation !== action.selected ||
+						Date.now() >= Date.parse(action.selected.expiresAt)
+					) {
+						this.reset('仮押さえの期限や予約の状態が変わったため、決済画面を開けませんでした。');
+						return;
+					}
+					// Navigation can leave this page active until the next response arrives.
+					this.reset();
+					try {
+						window.location.assign(destination);
+					} catch {
+						this.notice = '決済画面を開けませんでした。支払いや予約の確定状況は不明です。';
+					}
+					return;
+				}
 				await api.cancel(action.selected);
 				await this.authorize(signal);
-				await forgetCancelledCart(action.selected, session.csrfToken, signal);
+				await forgetMatchingCart(action.selected, session.csrfToken, signal);
 				signal.throwIfAborted();
 				this.reset('予約を取り消しました。最新の状態は再検索して確認できます。');
 			}
@@ -153,6 +177,10 @@ export class Reservations {
 				this.reset('この予約は表示できないか、状態が変わりました。先頭から再検索してください。');
 			else if (status === 429)
 				this.reset('リクエストが集中しています。時間をおいて再検索してください。');
+			else if (action.type === 'checkout')
+				this.reset(
+					'決済画面を開けませんでした。支払い状況は未確認です。もう一度検索し、予約が見つからない場合は施設にご確認ください。'
+				);
 			else
 				this.reset(
 					action.type === 'cancel'
@@ -168,7 +196,7 @@ export class Reservations {
 	}
 }
 
-async function forgetCancelledCart(selected: Summary, token: string, signal: AbortSignal) {
+async function forgetMatchingCart(selected: Summary, token: string, signal: AbortSignal) {
 	// Another tab may have made this reservation. Never discard an unrelated draft.
 	try {
 		const { progress } = await readProgress(token);

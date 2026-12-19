@@ -12,6 +12,7 @@ const prefix = `facilities/${facilityID}`;
 const quotePath = `${prefix}/cart-quotes`;
 const holdPath = `${prefix}/inventory-holds`;
 const reservePath = `${prefix}/reservations`;
+const checkoutPath = `${prefix}/checkout-sessions`;
 const cancelPath = `${holdPath}/${holdID}/cancel`;
 const session = '__Host-sauna-customer-session=' + 'a'.repeat(43);
 const csrf = 'b'.repeat(43);
@@ -138,7 +139,8 @@ describe('booking proxy', () => {
 		expect(await new Response(fetcher.mock.calls[0][1]?.body).text()).toBe(body);
 	});
 	it.each([
-		`${prefix}/checkout-sessions`,
+		`${checkoutPath}/${reservationID}`,
+		`${checkoutPath}?return=elsewhere`,
 		`${quotePath}/${quoteID}`,
 		`${quotePath}?unexpected=true`,
 		`${holdPath}/malformed/cancel`,
@@ -244,6 +246,86 @@ describe('booking proxy', () => {
 		expect(response.status).toBe(503);
 		expect(cancel).toHaveBeenCalledOnce();
 		expect(fetcher).not.toHaveBeenCalled();
+	});
+});
+
+describe('checkout for a pending reservation', () => {
+	const checkoutURL = 'https://checkout.stripe.com/c/pay/cs_test_synthetic#sample';
+	const link = { reservationID, checkoutURL, expiresAt: reservation.expiresAt };
+	const checkout = () => input(checkoutPath, JSON.stringify({ reservationID }));
+
+	it('sends only the selected reservation to the fixed API and returns a private response', async () => {
+		const { response, fetcher } = await run(
+			checkout(),
+			Response.json(link, {
+				headers: {
+					'Cache-Control': 'no-store',
+					'Set-Cookie': 'ignored',
+					Location: 'https://elsewhere.invalid'
+				}
+			})
+		);
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(link);
+		expect(response.headers.has('Location')).toBe(false);
+		expect(response.headers.has('Set-Cookie')).toBe(false);
+		const [url, options] = fetcher.mock.calls[0];
+		expect(url).toBe(`http://127.0.0.1:8080/${checkoutPath}`);
+		expect(options?.method).toBe('POST');
+		expect(options?.redirect).toBe('error');
+		expect(options?.cache).toBe('no-store');
+		const headers = new Headers(options?.headers);
+		expect(headers.get('Cookie') === session && headers.get('X-Sauna-CSRF') === csrf).toBe(true);
+		expect(await new Response(options?.body).json()).toEqual({ reservationID });
+	});
+
+	it('refuses user-supplied payment parameters and unauthenticated requests before sending', async () => {
+		for (const body of [
+			{},
+			{ holdID },
+			{ reservationID, totalMinor: '1' },
+			{ reservationID, checkoutURL }
+		]) {
+			const { fetcher, response } = await run(input(checkoutPath, JSON.stringify(body)));
+			expect(response.status).toBe(400);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+		for (const name of ['Cookie', 'X-Sauna-CSRF', 'Origin', 'Sec-Fetch-Site']) {
+			const call = checkout();
+			call.request.headers.delete(name);
+			const { fetcher, response } = await run(call);
+			expect(response.status).toBe(name === 'Cookie' ? 401 : 403);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	});
+
+	it('rejects mismatched reservations and unsafe destinations without echoing a checkout link', async () => {
+		expect((await run(checkout(), Response.json(link))).response.status).toBe(503);
+		for (const value of [
+			{ ...link, reservationID: holdID },
+			{ ...link, debug: true },
+			{ ...link, expiresAt: '2000-01-01T00:00:00Z' },
+			...[
+				'http://checkout.stripe.com/c/pay/cs_test_example',
+				'https://checkout.stripe.com.evil.invalid/c/pay/cs_test_example',
+				'https://checkout.stripe.com@evil.invalid/c/pay/cs_test_example',
+				'https://checkout.stripe.com:443/c/pay/cs_test_example',
+				'https://checkout.stripe.com/c/pay/cs_live_example',
+				'https://checkout.stripe.com/c/pay/cs_test_',
+				'https://checkout.stripe.com/c/pay/cs_test_a/../other',
+				'https://checkout.stripe.com/c/pay/cs_test_a%2Fother',
+				checkoutURL + '\n',
+				checkoutURL + '\\',
+				checkoutURL + 'x'.repeat(4096)
+			].map((url) => ({ ...link, checkoutURL: url }))
+		]) {
+			const { response } = await run(
+				checkout(),
+				Response.json(value, { headers: { 'Cache-Control': 'no-store' } })
+			);
+			expect(response.status).toBe(503);
+			expect((await response.text()).includes('stripe')).toBe(false);
+		}
 	});
 });
 
