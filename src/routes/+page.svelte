@@ -72,7 +72,7 @@
 			aria-labelledby="hero-title"
 		>
 			<div>
-				<p class="mb-5 text-sm font-semibold tracking-[.2em] text-primary">RIVERSIDE SAUNA</p>
+				<p class="mb-5 text-sm font-semibold tracking-[.2em] text-primary-label">RIVERSIDE SAUNA</p>
 				<h1 id="hero-title" class="text-5xl leading-tight font-semibold tracking-tight sm:text-6xl">
 					川のそばで、<br />ひと息。
 				</h1>
@@ -126,7 +126,7 @@
 			aria-labelledby="preview-title"
 		>
 			<div class="max-w-xl">
-				<p class="mb-2 text-xs font-semibold tracking-widest text-primary">LOCAL PREVIEW</p>
+				<p class="mb-2 text-xs font-semibold tracking-widest text-primary-label">LOCAL PREVIEW</p>
 				<h2 id="preview-title" class="text-2xl font-semibold">何人で、ひと息つきますか。</h2>
 				<p id="preview-help" class="mt-3 text-sm leading-7 text-muted-foreground">
 					画面の動きを確認するプレビューです。入力は保存・送信されず、実際の定員や予約とは関係ありません。1〜12人でお試しください。
@@ -136,6 +136,7 @@
 						<div class="w-40">
 							<Label for="guests" class="mb-2">プレビュー人数</Label><Input
 								id="guests"
+								class="dark:bg-transparent dark:aria-invalid:border-destructive"
 								name="guests"
 								autocomplete="off"
 								type="number"
