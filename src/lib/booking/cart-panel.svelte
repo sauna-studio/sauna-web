@@ -27,14 +27,17 @@
 		if (!document.hidden) document.getElementById(target ? 'keep-cart' : 'cancel-cart')?.focus();
 	}
 
-	async function act(action: Parameters<BookingCart['act']>[0]) {
+	async function act(action: Parameters<BookingCart['act']>[0], trigger: HTMLElement) {
 		if (action === 'cancel') {
 			if (!confirming || confirming !== booking.progress || booking.busy) return;
 			confirming = null;
 		}
 		if (!(await booking.act(action))) return;
 		await tick();
-		if (document.hidden || document.activeElement !== document.body || booking.busy) return;
+		// A disabled button can keep focus as it becomes the retry action.
+		const focused = document.activeElement;
+		if (document.hidden || booking.busy || (focused !== document.body && focused !== trigger))
+			return;
 		const destination =
 			action === 'cancel' ? 'cart' : booking.progress ? 'cart-result' : 'cart-notice';
 		document.getElementById(destination)?.focus();
@@ -202,7 +205,7 @@
 				<Button
 					class="min-h-12 rounded-xl text-base"
 					disabled={booking.busy}
-					onclick={() => act('quote')}
+					onclick={(event) => act('quote', event.currentTarget)}
 				>
 					見積もりを取得<ArrowRight aria-hidden="true" />
 				</Button>
@@ -210,7 +213,7 @@
 				<Button
 					class="min-h-12 rounded-xl text-base"
 					disabled={booking.busy}
-					onclick={() => act('hold')}
+					onclick={(event) => act('hold', event.currentTarget)}
 				>
 					{stage === 'holding' ? '仮押さえを再試行' : '仮押さえする'}<ArrowRight
 						aria-hidden="true"
@@ -230,7 +233,11 @@
 					>
 						戻る
 					</Button>
-					<Button class="min-h-12" disabled={booking.busy} onclick={() => act('cancel')}>
+					<Button
+						class="min-h-12"
+						disabled={booking.busy}
+						onclick={(event) => act('cancel', event.currentTarget)}
+					>
 						取消を確定
 					</Button>
 				</div>
@@ -239,7 +246,7 @@
 					<Button
 						class="min-h-12 rounded-xl text-base"
 						disabled={booking.busy}
-						onclick={() => act('reserve')}
+						onclick={(event) => act('reserve', event.currentTarget)}
 					>
 						{stage === 'held' ? '支払い待ちの予約を作成' : '予約作成を再試行'}
 					</Button>

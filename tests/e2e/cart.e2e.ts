@@ -153,6 +153,37 @@ test('a delayed quote leaves keyboard focus where the customer moved it', async 
 	await expect(field).toBeFocused();
 });
 
+for (const moveFocus of [false, true]) {
+	const destination = moveFocus ? 'the field selected while waiting' : 'the cart result';
+	test(`a lost hold response leaves focus on ${destination}`, async ({ page }) => {
+		const { cart, click } = await setup(page);
+		await page.route('**/cart-quotes', (route) => route.fulfill({ json: quote }));
+		await click('見積もりを取得');
+		const hold = cart.getByRole('button', { name: '仮押さえする', exact: true });
+		await expect(hold).toBeEnabled();
+		const response = Promise.withResolvers<void>();
+		let requests = 0;
+		await page.route('**/inventory-holds', async (route) => {
+			requests += 1;
+			await response.promise;
+			await route.abort();
+		});
+
+		const field = page.getByLabel('施設ID');
+		try {
+			await Promise.all([page.waitForRequest('**/inventory-holds'), hold.press('Enter')]);
+			if (moveFocus) await field.focus();
+		} finally {
+			response.resolve();
+		}
+		const result = cart.getByRole('status');
+		await expect(result).toHaveAccessibleDescription(/処理結果を確認できません.*再試行できます/);
+		await expect(cart.getByRole('button', { name: '仮押さえを再試行' })).toBeEnabled();
+		await expect(moveFocus ? field : result).toBeFocused();
+		expect(requests).toBe(1);
+	});
+}
+
 test('lost replies survive reload and quote expiry without repeating a mutation automatically', async ({
 	page
 }) => {
