@@ -99,6 +99,7 @@
 	--color-secondary-foreground: var(--secondary-foreground);
 	--color-secondary: var(--secondary);
 	--color-primary-foreground: var(--primary-foreground);
+	--color-primary-label: var(--primary-label);
 	--color-primary: var(--primary);
 	--color-popover-foreground: var(--popover-foreground);
 	--color-popover: var(--popover);
@@ -135,6 +136,7 @@
 	--card: #e6e2da;
 	--card-foreground: #302c26;
 	--primary: #cc4400;
+	--primary-label: #aa3800;
 	--primary-foreground: #ffffff;
 	--secondary: #e0dace;
 	--secondary-foreground: #302c26;
@@ -143,7 +145,8 @@
 	--accent: #e0d7c3;
 	--accent-foreground: #302c26;
 	--border: #c9bdab;
-	--input: #b8aa95;
+	--input: #847867;
+	--destructive: #b32023;
 	--ring: #cc4400;
 	--font-sans: system-ui, -apple-system, BlinkMacSystemFont, 'Noto Sans JP', sans-serif;
 }
@@ -153,6 +156,7 @@
 	--card: #292e33;
 	--card-foreground: #f2f0eb;
 	--primary: #ff6619;
+	--primary-label: var(--primary);
 	--primary-foreground: #1f2226;
 	--secondary: #1f2226;
 	--secondary-foreground: #f2f0eb;
@@ -162,17 +166,15 @@
 	--accent-foreground: #f2f0eb;
 	--border: #4e5964;
 	--input: #74808d;
+	--destructive: #ff7474;
 	--ring: #ff6619;
-}
-.booking-page:not(.dark) {
-	--input: #847867;
 }
 .booking-page :focus-visible {
 	outline: 3px solid var(--foreground);
 	outline-offset: 3px;
 }
 @media (hover: hover) {
-	.booking-page [data-slot='button'].bg-primary:hover {
+	[data-slot='button'].bg-primary:hover {
 		background-color: var(--primary);
 		text-decoration: underline;
 		text-underline-offset: 0.25em;
