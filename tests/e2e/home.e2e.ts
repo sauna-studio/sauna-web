@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 test('Japanese shell, Vintage/Pumpkin theme and responsive layout', async ({ page }) => {
 	const errors: string[] = [];
@@ -21,6 +21,18 @@ test('Japanese shell, Vintage/Pumpkin theme and responsive layout', async ({ pag
 	expect(errors).toEqual([]);
 });
 
+async function expectFreshPreview(page: Page) {
+	await page.reload();
+	const guests = page.getByLabel('プレビュー人数');
+	await expect(guests).toBeEnabled();
+	await expect(guests).toHaveValue('2');
+	await expect(guests).not.toHaveAttribute('aria-invalid', 'true');
+	await expect(page.locator('#guests-error')).toBeEmpty();
+	await expect(page.getByText(/人で過ごす時間をイメージしました。/)).not.toBeVisible();
+	await page.getByRole('button', { name: 'イメージする' }).click();
+	await expect(page.getByText('2人で過ごす時間をイメージしました。')).toBeVisible();
+}
+
 test('local preview validates without sending or saving a request', async ({ page }) => {
 	const requests: string[] = [];
 	page.on('request', (request) => {
@@ -35,17 +47,31 @@ test('local preview validates without sending or saving a request', async ({ pag
 	await page.getByRole('button', { name: 'イメージする' }).click();
 	await expect(page.getByText('3人で過ごす時間をイメージしました。')).toBeVisible();
 	await expect(guests).toHaveValue('3');
+	await expectFreshPreview(page);
 	expect(requests).toEqual([]);
-	await page.reload();
-	await expect(guests).toHaveValue('2');
-	await expect(page.getByText('3人で過ごす時間をイメージしました。')).not.toBeVisible();
+});
+
+test('reload clears unfinished preview edits and validation errors', async ({ page }) => {
+	await page.goto('/');
+	const guests = page.getByLabel('プレビュー人数');
+	await guests.fill('7');
+	await expect(guests).toHaveValue('7');
+	await expectFreshPreview(page);
+	await guests.fill('13');
+	await page.getByRole('button', { name: 'イメージする' }).click();
+	await expect(guests).toHaveAttribute('aria-invalid', 'true');
+	await expect(page.getByText('プレビューでは12人まで入力できます。')).toBeVisible();
+	await expectFreshPreview(page);
 });
 
 test('without JavaScript the preview cannot submit input', async ({ browser }) => {
 	const context = await browser.newContext({ javaScriptEnabled: false });
 	const page = await context.newPage();
 	await page.goto('http://127.0.0.1:4173/');
-	await expect(page.getByLabel('プレビュー人数')).toBeDisabled();
+	const guests = page.getByLabel('プレビュー人数');
+	await expect(guests).toBeDisabled();
+	await expect(guests).toHaveValue('2');
+	await expect(guests).toHaveAttribute('autocomplete', 'off');
 	await expect(page.getByRole('button', { name: 'イメージする' })).toBeDisabled();
 	await context.close();
 });
