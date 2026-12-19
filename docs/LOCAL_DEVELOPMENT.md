@@ -23,6 +23,9 @@ The canonical origin is compiled with Kit `paths.origin` in vite.config.ts. adap
 ```sh
 bun --bun playwright install chromium
 bun run test:e2e
+# Optional public UI checks with two WebKit profiles and desktop Firefox
+bun --bun playwright install webkit firefox
+bun --bun playwright test --config playwright.browsers.config.ts
 bun run api:generate
 # With the local API/PostgreSQL running, and this Web port free:
 bun run build
@@ -32,6 +35,8 @@ bun run api:smoke
 ```
 
 The normal E2E suite covers the public shell and synthetic unsupported/cancelled/expired authentication states without a live API. The separate auth suite starts the Web server on canonical localhost:5173 and accesses the fixed local API at 127.0.0.1:8080 through the allowlisted same-origin BFF. It uses only a CDP resident/UV virtual authenticator, never real TouchID or a password manager. Local temporary keys were authorized by the user; they must not be used for production or real accounts. Trace/video/screenshots/HAR/storage-state recording and credential/cookie/CSRF/private-key logging are prohibited.
+
+The optional browser configuration runs only `tests/e2e` with the same loopback server and recording settings as the default Chromium checks. Select one profile with `--project=webkit-desktop`, `--project=webkit-mobile`, or `--project=firefox-desktop`. The WebKit profiles exercise Playwright's engine and viewport emulation. Safari, iOS hardware, and platform authenticators need separate validation.
 
 OpenAPI snapshots come from sauna-api/Sources/SaunaAPIContract/openapi.yaml. Regenerate types with api:generate rather than editing generated code. Public health/version diagnostics are server-only and do not gate the public page.
 

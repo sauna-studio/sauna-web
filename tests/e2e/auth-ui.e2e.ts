@@ -1,6 +1,16 @@
 import { expect, test, type Page } from '@playwright/test';
+import { mockPasskeyList, openWithCredentials } from './credentials';
+
 // Isolated UI states with synthetic public fixtures, no authenticator or live API.
 const sessionPath = '**/auth/api/auth/session';
+
+test.beforeEach(async ({ page }) => {
+	await page.route('**/auth/api/**', async (route) => {
+		await route.abort();
+		throw new Error('Unexpected auth request outside the public fixtures');
+	});
+});
+
 test('unsupported browser explains required support without a fallback login', async ({ page }) => {
 	await page.addInitScript(() =>
 		Object.defineProperty(window, 'PublicKeyCredential', { value: undefined, configurable: true })
@@ -11,12 +21,6 @@ test('unsupported browser explains required support without a fallback login', a
 	await expect(page.getByRole('button', { name: 'Passkeyでログイン', exact: true })).toBeDisabled();
 });
 test('cancelled credential request resets the login control', async ({ page }) => {
-	await page.addInitScript(() =>
-		Object.defineProperty(navigator.credentials, 'get', {
-			value: () => Promise.reject(new DOMException('cancelled', 'NotAllowedError')),
-			configurable: true
-		})
-	);
 	await page.route(sessionPath, (route) => route.fulfill({ status: 401 }));
 	await page.route('**/auth/api/auth/passkeys/authentication/options', (route) =>
 		route.fulfill({
@@ -26,14 +30,16 @@ test('cancelled credential request resets the login control', async ({ page }) =
 			}
 		})
 	);
-	await page.goto('/auth');
+	const expectActions = await openWithCredentials(page, 'cancel');
 	await page.getByRole('button', { name: 'Passkeyでログイン', exact: true }).click();
 	await expect(page.getByRole('status')).toHaveText(
 		'認証を完了できませんでした。キャンセルした場合は再試行できます。'
 	);
 	await expect(page.getByRole('button', { name: 'Passkeyでログイン', exact: true })).toBeEnabled();
+	await expectActions('get');
 });
 test('expired session clears memory and prompts sign-in', async ({ page }) => {
+	await mockPasskeyList(page, 1);
 	await page.route(sessionPath, (route) =>
 		route.fulfill({
 			json: {
@@ -61,17 +67,7 @@ const managementOptions = {
 };
 async function managedAccount(page: Page, count: number) {
 	await page.route(sessionPath, (route) => route.fulfill({ json: accountSession }));
-	await page.route('**/auth/api/auth/passkeys', (route) =>
-		route.fulfill({
-			json: {
-				credentials: Array.from({ length: count }, (_, index) => ({
-					credentialID: index === 0 ? 'AQ' : 'Ag',
-					createdAtUnixSeconds: 100,
-					isCurrentSessionCredential: index === 0
-				}))
-			}
-		})
-	);
+	await mockPasskeyList(page, count);
 }
 test('last credential is protected while a spare can be added', async ({ page }) => {
 	await managedAccount(page, 1);
@@ -89,18 +85,12 @@ test('a selected revocation requires confirmation before asking for another pass
 	page
 }) => {
 	await managedAccount(page, 2);
-	await page.addInitScript(() =>
-		Object.defineProperty(navigator.credentials, 'get', {
-			value: () => Promise.reject(new DOMException('cancelled', 'NotAllowedError')),
-			configurable: true
-		})
-	);
 	let requests = 0;
 	await page.route('**/auth/api/auth/passkeys/revocation/options', (route) => {
 		requests += 1;
 		return route.fulfill({ json: managementOptions });
 	});
-	await page.goto('/auth');
+	const expectActions = await openWithCredentials(page, 'cancel');
 	await page.getByRole('button', { name: 'Passkey 1を失効する', exact: true }).click();
 	await expect(
 		page.getByText('Passkey 1を失効します。別の登録済みPasskeyで確認してください。')
@@ -111,82 +101,44 @@ test('a selected revocation requires confirmation before asking for another pass
 		'最初から確認し直してください。'
 	);
 	expect(requests).toBe(1);
+	await expectActions('get');
 });
 test('addition waits for a separate creation action then requires login again', async ({
 	page
 }) => {
 	await managedAccount(page, 1);
-	await page.addInitScript(() => {
-		class SyntheticCredential {
-			static parseCreationOptionsFromJSON(value: unknown) {
-				return value;
-			}
-			static parseRequestOptionsFromJSON(value: unknown) {
-				return value;
-			}
-			toJSON() {
-				return { id: 'public-ui-fixture', type: 'public-key' };
-			}
-		}
-		Object.defineProperty(window, 'PublicKeyCredential', {
-			value: SyntheticCredential,
-			configurable: true
-		});
-		Object.defineProperty(navigator.credentials, 'get', {
-			value: async () => new SyntheticCredential(),
-			configurable: true
-		});
-		Object.defineProperty(navigator.credentials, 'create', {
-			value: async () => new SyntheticCredential(),
-			configurable: true
-		});
-	});
 	await page.route('**/auth/api/auth/passkeys/addition/authorization/options', (route) =>
 		route.fulfill({ json: managementOptions })
 	);
-	await page.route('**/auth/api/auth/passkeys/addition/authorization/finish', (route) =>
-		route.fulfill({ json: managementOptions })
-	);
-	let completed = 0;
+	const submissions: string[] = [];
+	await page.route('**/auth/api/auth/passkeys/addition/authorization/finish', (route) => {
+		submissions.push('authorize');
+		return route.fulfill({ json: managementOptions });
+	});
 	await page.route('**/auth/api/auth/passkeys/addition/finish', (route) => {
-		completed += 1;
+		submissions.push('register');
 		return route.fulfill({ status: 204 });
 	});
-	await page.goto('/auth');
+	const expectActions = await openWithCredentials(page, 'add');
 	await page.getByRole('button', { name: '既存のPasskeyで確認して追加', exact: true }).click();
 	await expect(
 		page.getByText('確認できました。新しく使うPasskeyを登録してください。')
 	).toBeVisible();
-	expect(completed).toBe(0);
+	await expectActions('get');
+	expect(submissions).toEqual(['authorize']);
 	await page.getByRole('button', { name: '新しいPasskeyを登録', exact: true }).click();
 	await expect(page.getByRole('status')).toHaveText(
 		'Passkeyを変更しました。すべてのセッションからログアウトしました。再度ログインしてください。'
 	);
 	await expect(page.getByTestId('session-status')).toHaveText('ログインしていません。');
-	expect(completed).toBe(1);
+	await expectActions('get create');
+	expect(submissions).toEqual(['authorize', 'register']);
 });
 
 test('leaving credential management aborts the pending prompt without submitting a proof', async ({
 	page
 }) => {
 	await managedAccount(page, 1);
-	await page.addInitScript(() =>
-		Object.defineProperty(navigator.credentials, 'get', {
-			value: (options: CredentialRequestOptions) =>
-				new Promise((_, reject) => {
-					document.documentElement.dataset.managementPromptStarted = 'true';
-					options.signal?.addEventListener(
-						'abort',
-						() => {
-							document.documentElement.dataset.managementPromptAborted = 'true';
-							reject(new DOMException('aborted', 'AbortError'));
-						},
-						{ once: true }
-					);
-				}),
-			configurable: true
-		})
-	);
 	await page.route('**/auth/api/auth/passkeys/addition/authorization/options', (route) =>
 		route.fulfill({ json: managementOptions })
 	);
@@ -195,16 +147,12 @@ test('leaving credential management aborts the pending prompt without submitting
 		proofs += 1;
 		return route.fulfill({ json: managementOptions });
 	});
-	await page.goto('/auth');
+	const expectActions = await openWithCredentials(page, 'pending');
 	await page.getByRole('button', { name: '既存のPasskeyで確認して追加', exact: true }).click();
-	await page.waitForFunction(
-		() => document.documentElement.dataset.managementPromptStarted === 'true'
-	);
+	await expectActions('get');
 	await page.getByRole('link', { name: 'ホームに戻る', exact: true }).click();
 	await expect(page).toHaveURL('/');
-	expect(
-		await page.evaluate(() => document.documentElement.dataset.managementPromptAborted === 'true')
-	).toBe(true);
+	await expectActions('get abort');
 	expect(proofs).toBe(0);
 });
 
@@ -221,20 +169,15 @@ test('a changed session clears cached account state after a failed management op
 			}
 		})
 	);
-	await page.addInitScript(() =>
-		Object.defineProperty(navigator.credentials, 'get', {
-			value: () => Promise.reject(new DOMException('cancelled', 'NotAllowedError')),
-			configurable: true
-		})
-	);
 	await page.route('**/auth/api/auth/passkeys/addition/authorization/options', (route) =>
 		route.fulfill({ json: managementOptions })
 	);
-	await page.goto('/auth');
+	const expectActions = await openWithCredentials(page, 'cancel');
 	await page.getByRole('button', { name: '既存のPasskeyで確認して追加', exact: true }).click();
 	await expect(page.getByTestId('session-status')).toHaveText('ログインしていません。');
 	await expect(page.getByRole('status')).toHaveText(
 		'セッションが失効または変更されました。再度ログインしてください。'
 	);
 	await expect(page.getByTestId('managed-passkeys')).toHaveCount(0);
+	await expectActions('get');
 });

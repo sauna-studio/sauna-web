@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import type { components } from '../../src/lib/api/schema.js';
+import { mockPasskeyList } from './credentials';
+import { navigationKeys } from './keyboard';
 
 const facilityID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const reservationID = 'bbbbbbbb-0000-4000-8000-000000000001';
@@ -81,13 +83,15 @@ async function visit(page: Page) {
 }
 
 test('a customer can review exact charges and confirm cancellation without persisting history', async ({
-	page
+	page,
+	browserName
 }) => {
+	const keys = await navigationKeys(page, browserName);
 	const { show, open, cancel, confirm, writes } = await visit(page);
 	await show.press('Enter');
 	await expect(open).toContainText('支払い待ち');
 	await expect(page.locator('#results')).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(open).toBeFocused();
 	await page.keyboard.press('Enter');
 	const panel = page.getByRole('region', { name: '予約の明細' });
@@ -102,9 +106,9 @@ test('a customer can review exact charges and confirm cancellation without persi
 	expect(page.url().includes(reservationID)).toBe(false);
 	const back = panel.getByRole('button', { name: '戻る', exact: true });
 	await expect(panel).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(panel.getByRole('button', { name: '一覧に戻る' })).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(cancel).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(back).toBeFocused();
@@ -113,7 +117,7 @@ test('a customer can review exact charges and confirm cancellation without persi
 	expect(writes()).toBe(0);
 	await page.keyboard.press('Enter');
 	await expect(back).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(confirm).toBeFocused();
 	expect(writes()).toBe(0);
 	await page.keyboard.press('Enter');
@@ -269,6 +273,7 @@ test('the sign-in round trip preserves only the public facility and never opens 
 	page
 }) => {
 	const { show, open } = await visit(page);
+	await mockPasskeyList(page, 1);
 	await page.route(
 		'**/auth/api/auth/session',
 		(route) => route.fulfill({ status: 401, json: {} }),
@@ -277,6 +282,7 @@ test('the sign-in round trip preserves only the public facility and never opens 
 	await show.click();
 	await page.getByRole('link', { name: 'Passkeyでログイン' }).click();
 	await expect(page.getByTestId('session-status')).toHaveText('ログインしています。');
+	await expect(page.getByTestId('managed-passkeys').getByRole('listitem')).toHaveCount(1);
 	await page.getByRole('link', { name: '決済前の予約を確認' }).click();
 	await expect(page.getByLabel('施設ID')).toHaveValue(facilityID);
 	await expect(open).toHaveCount(0);

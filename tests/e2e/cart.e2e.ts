@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { navigationKeys } from './keyboard';
 
 const facilityID = 'aaaaaaaa-0000-4000-8000-000000000001';
 const url =
@@ -185,8 +186,10 @@ for (const moveFocus of [false, true]) {
 }
 
 test('lost replies survive reload and quote expiry without repeating a mutation automatically', async ({
-	page
+	page,
+	browserName
 }) => {
+	const keys = await navigationKeys(page, browserName);
 	const { cart, click, user } = await setup(page);
 	let key: string | undefined;
 	let holds = 0,
@@ -225,7 +228,7 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	const result = cart.getByRole('status');
 	const next = async (name: string) => {
 		await expect(result).toBeFocused();
-		await page.keyboard.press('Tab');
+		await page.keyboard.press(keys.forward);
 		await expect(cart.getByRole('button', { name, exact: true })).toBeFocused();
 		await page.keyboard.press('Enter');
 	};
@@ -265,7 +268,7 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	await expect(cart).toContainText('まだ予約は確定していません');
 	await expect(result).toHaveAccessibleDescription(/まだ予約は確定していません/);
 	await expect(result).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(cart.getByRole('link', { name: '決済前の予約を確認' })).toBeFocused();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
 		true
@@ -289,7 +292,7 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	expect(cancellations).toBe(0);
 	await cancel.press('Enter');
 	await expect(back).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(confirm).toBeFocused();
 	expect(cancellations).toBe(0);
 	await page.keyboard.press('Enter');
@@ -298,7 +301,7 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	await page.reload();
 	await cart.getByRole('button', { name: '取消を再試行' }).press('Enter');
 	await expect(back).toBeFocused();
-	await page.keyboard.press('Tab');
+	await page.keyboard.press(keys.forward);
 	await expect(confirm).toBeFocused();
 	expect(cancellations).toBe(1);
 	await page.keyboard.press('Enter');
@@ -418,6 +421,7 @@ test('a changed session during a rejected request clears the previous account', 
 });
 
 test('document headers prevent embedding before navigation into a booking', async ({ page }) => {
+	await page.route('**/auth/api/auth/session', (route) => route.fulfill({ status: 401 }));
 	for (const path of ['/', '/auth', '/availability']) {
 		const response = await page.goto(path);
 		expect(response?.headers()['x-frame-options']).toBe('DENY');
