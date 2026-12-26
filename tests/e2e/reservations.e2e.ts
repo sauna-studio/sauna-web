@@ -221,7 +221,7 @@ test('only one explicit payment request opens the matching test session without 
 	expect(requests).toBe(1);
 	expect(writes()).toBe(0);
 	await page.goBack();
-	await expect(page.getByRole('heading', { name: '決済前の予約' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: '予約の確認' })).toBeVisible();
 	await expect(pay).toHaveCount(0);
 	await expect(page.locator('#notice')).not.toContainText('移動します');
 	// Navigating away saves the router's own scroll and history entries.
@@ -244,7 +244,9 @@ test('only one explicit payment request opens the matching test session without 
 	for (const suffix of ['', '?success=true&reservationID=' + reservationID, '?cancelled=true']) {
 		await page.goto('/reservations' + suffix);
 		await expect(page.getByRole('button', { name: '予約を表示' })).toBeEnabled();
-		await expect(page.getByText(/決済や予約の確定状況はこの画面には表示されません/)).toBeVisible();
+		await expect(
+			page.getByText(/この画面に戻っただけでは、支払いや予約は確定しません/)
+		).toBeVisible();
 		await expect(page.getByText(/予約が確定|予約を取り消しました|支払いが完了/)).toHaveCount(0);
 		await expect(pay).toHaveCount(0);
 	}
@@ -372,7 +374,7 @@ test('changing user before checkout prevents the request', async ({ page }) => {
 	expect(attempts).toBe(0);
 });
 
-for (const changed of ['session', 'deadline', 'blur', 'facility']) {
+for (const changed of ['session', 'deadline', 'blur', 'facility', 'scope']) {
 	test(`a change to ${changed} during checkout prevents late navigation`, async ({ page }) => {
 		const { user, pay, cancel } = await openForCheckout(page);
 		let visits = 0;
@@ -385,6 +387,8 @@ for (const changed of ['session', 'deadline', 'blur', 'facility']) {
 			if (changed === 'deadline') await page.clock.setFixedTime(new Date(summary.expiresAt));
 			if (changed === 'blur') await page.evaluate(() => window.dispatchEvent(new Event('blur')));
 			if (changed === 'facility') await page.getByLabel('施設ID').fill(holdID);
+			if (changed === 'scope')
+				await page.getByRole('radio', { name: /決済後も含むすべて/ }).check();
 			await route.fulfill({ json: checkoutLink });
 		});
 		await pay.click();
@@ -432,7 +436,8 @@ test('facility edits clear data, empty pages and expired cursors do not keep old
 	await expect(open).toHaveCount(0);
 	empty = true;
 	await show.click();
-	await expect(page.getByText(/表示できる決済前の予約はありません/)).toBeVisible();
+	const none = page.getByText(/表示できる決済前の予約はありません/);
+	await expect(none).toContainText('予約し直す前に施設に');
 });
 
 test('mismatched details and indeterminate cancellations never show success or offer automatic retries', async ({
@@ -515,7 +520,7 @@ test('the sign-in round trip preserves only the public facility and never opens 
 	await page.getByRole('link', { name: 'Passkeyでログイン' }).click();
 	await expect(page.getByTestId('session-status')).toHaveText('ログインしています。');
 	await expect(page.getByTestId('managed-passkeys').getByRole('listitem')).toHaveCount(1);
-	await page.getByRole('link', { name: '決済前の予約を確認' }).click();
+	await page.getByRole('link', { name: '予約を確認' }).click();
 	await expect(page.getByLabel('施設ID')).toHaveValue(facilityID);
 	await expect(open).toHaveCount(0);
 	await show.click();
@@ -565,4 +570,211 @@ test('exact large integer amounts fit in the list and detail on a narrow screen'
 	await open.click();
 	await expect(page.getByRole('region', { name: '予約の明細' })).toContainText(digits);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+type Entry = components['schemas']['ReservationHistoryEntry'];
+const entry = {
+	...summary,
+	refundStatus: 'none',
+	needsReview: false,
+	actions: ['start_checkout', 'cancel_hold']
+} satisfies Entry;
+
+async function openHistory(page: Page, initial: Partial<Entry>) {
+	const view = await visit(page);
+	const state = { entry: { ...entry, ...initial } as Entry, status: 200 };
+	const scopes: (string | null)[] = [];
+	await page.route('**' + path + '**', (route) => {
+		const request = route.request();
+		const url = new URL(request.url());
+		if (request.method() !== 'GET') return route.fallback();
+		scopes.push(url.searchParams.get('scope'));
+		if (url.searchParams.get('scope') !== 'history') return route.fallback();
+		if (state.status !== 200) return route.fulfill({ status: state.status, json: {} });
+		return route.fulfill({
+			json:
+				url.pathname === path
+					? { scope: 'history', reservations: [state.entry] }
+					: { scope: 'history', reservation: state.entry, items: detail.items }
+		});
+	});
+	await page.getByRole('radio', { name: /決済後も含むすべて/ }).check();
+	const panel = page.getByRole('region', { name: '予約の明細' });
+	const pay = page.getByRole('button', { name: /テスト決済/ });
+	return { ...view, state, scopes, panel, pay };
+}
+
+for (const [name, change, badge, texts] of [
+	[
+		'a payment that is still being verified',
+		{ status: 'processing', paymentStatus: 'processing' },
+		'確認中',
+		['もう一度支払わず']
+	],
+	[
+		'a paid booking awaiting confirmation',
+		{ status: 'awaiting_confirmation', paymentStatus: 'paid' },
+		'予約確定待ち',
+		['予約の確定を待っています']
+	],
+	[
+		'a confirmed booking',
+		{ status: 'confirmed', paymentStatus: 'paid', actions: ['preview_cancellation'] },
+		'予約確定',
+		['お支払いと予約が確定しています', 'この画面では受け付けていません']
+	],
+	[
+		'a confirmed booking that staff must review',
+		{ status: 'confirmed', paymentStatus: 'paid', needsReview: true },
+		'予約確定',
+		['ご来店の前に施設にご確認ください', '施設での確認が必要です']
+	],
+	[
+		'a cancellation with a pending refund',
+		{ status: 'cancelled', paymentStatus: 'paid', refundStatus: 'pending' },
+		'取消済み',
+		['返金手続き中', '返金の手続きをしています']
+	],
+	[
+		'a completed refund that staff must still review',
+		{ status: 'cancelled', paymentStatus: 'paid', refundStatus: 'succeeded', needsReview: true },
+		'取消済み',
+		['返金済み', '施設での確認が必要です']
+	],
+	[
+		'records that cannot establish a state',
+		{ status: 'under_review', paymentStatus: 'unknown', needsReview: true },
+		'要確認',
+		['予約の状況を確認できません', '施設での確認が必要です']
+	]
+] as const)
+	test(`history distinguishes ${name} without offering payment or cancellation`, async ({
+		page
+	}) => {
+		const { show, open, cancel, panel, pay, scopes, writes } = await openHistory(page, {
+			actions: [],
+			...change
+		} as Partial<Entry>);
+		await show.click();
+		await expect(open).toContainText(badge);
+		await open.click();
+		await expect(panel).toContainText(badge);
+		for (const text of texts) await expect(panel).toContainText(text);
+		await expect(panel).toContainText('3,200円');
+		await expect(pay).toHaveCount(0);
+		await expect(cancel).toHaveCount(0);
+		expect(scopes).toEqual(['history', 'history']);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+			true
+		);
+		expect(
+			await page.evaluate(() => sessionStorage.length === 0 && localStorage.length === 0)
+		).toBe(true);
+		expect(page.url().includes(reservationID)).toBe(false);
+		expect(writes()).toBe(0);
+	});
+
+test('unavailable history is explained and never replaced with the earlier list', async ({
+	page
+}) => {
+	const { show, open, state, scopes } = await openHistory(page, {});
+	const earlier = page.getByRole('radio', { name: '決済前の予約', exact: true });
+	const all = page.getByRole('radio', { name: '決済後も含むすべて', exact: true });
+	await expect(all).toHaveAccessibleDescription(/返金の状況/);
+	await all.press('ArrowLeft');
+	await expect(earlier).toBeChecked();
+	await earlier.press('ArrowRight');
+	await expect(all).toBeChecked();
+	state.status = 503;
+	await show.click();
+	await expect(page.locator('#notice')).toContainText('決済後も含む予約を取得できません');
+	await expect(open).toHaveCount(0);
+	expect(scopes).toEqual(['history']);
+	await page.getByRole('radio', { name: /決済前の予約/ }).check();
+	await expect(page.locator('#notice')).not.toContainText('取得できません');
+	expect(scopes).toEqual(['history']);
+	await show.click();
+	await expect(open).toContainText('支払い待ち');
+	expect(scopes).toEqual(['history', 'before_checkout']);
+	await page.getByRole('radio', { name: /決済後も含むすべて/ }).check();
+	await expect(open).toHaveCount(0);
+	await expect(page.locator('#notice')).toContainText('範囲を変更しました');
+});
+
+test('changing the range discards a list that is still loading', async ({ page }) => {
+	const { show, open } = await openHistory(page, {});
+	const reply = Promise.withResolvers<void>();
+	await page.route('**' + path + '?*', async (route) => {
+		await reply.promise;
+		await route.fulfill({ json: { scope: 'history', reservations: [entry] } }).catch(() => {});
+	});
+	const started = page.waitForRequest('**' + path + '?*');
+	await show.click();
+	await started;
+	await page.getByRole('radio', { name: /決済前の予約/ }).check();
+	reply.resolve();
+	await expect(show).toBeEnabled();
+	await expect(open).toHaveCount(0);
+	await expect(page.getByRole('heading', { name: '予約一覧' })).toHaveCount(0);
+});
+
+test('only the operations in the reply are offered and an unfinished checkout resumes once', async ({
+	page
+}) => {
+	const { show, open, cancel, pay, state, writes } = await openHistory(page, {
+		actions: ['cancel_hold']
+	});
+	await show.click();
+	await open.click();
+	await expect(cancel).toBeVisible();
+	await expect(pay).toHaveCount(0);
+	state.entry = { ...entry, paymentStatus: 'checkout_started', actions: ['resume_checkout'] };
+	await show.click();
+	await expect(open).toContainText('決済手続き中');
+	await open.click();
+	await expect(cancel).toHaveCount(0);
+	let requests = 0;
+	await page.route('**' + checkoutPath, (route) => {
+		requests++;
+		expect(route.request().postDataJSON()).toEqual({ reservationID });
+		return route.fulfill({ json: checkoutLink, headers: { 'Cache-Control': 'no-store' } });
+	});
+	await page.route('https://checkout.stripe.com/**', (route) =>
+		route.fulfill({ contentType: 'text/html', body: '<title>Test checkout</title>' })
+	);
+	await page.getByRole('button', { name: 'Stripe のテスト決済を再開' }).click();
+	await expect(page).toHaveTitle('Test checkout');
+	expect(requests).toBe(1);
+	expect(writes()).toBe(0);
+});
+
+test('an unfinished checkout stops offering payment at the hold deadline', async ({ page }) => {
+	const { show, open, pay, panel } = await openHistory(page, {
+		paymentStatus: 'checkout_started',
+		actions: ['resume_checkout']
+	});
+	await show.click();
+	await open.click();
+	await expect(pay).toBeVisible();
+	await page.clock.setFixedTime(new Date(summary.expiresAt));
+	await expect(pay).toHaveCount(0);
+	await expect(panel).toContainText('確認中');
+	await expect(panel).toContainText('もう一度支払わず');
+	await expect(page.getByText('期限切れ', { exact: true })).toHaveCount(0);
+});
+
+test('a detail that contradicts the list cannot reopen a cancelled booking', async ({ page }) => {
+	const { show, open, cancel, pay, state } = await openHistory(page, {
+		status: 'cancelled',
+		paymentStatus: 'paid',
+		refundStatus: 'pending',
+		actions: []
+	});
+	await show.click();
+	await expect(open).toContainText('取消済み');
+	state.entry = entry;
+	await open.click();
+	await expect(page.locator('#notice')).toContainText('取得できません');
+	await expect(pay).toHaveCount(0);
+	await expect(cancel).toHaveCount(0);
 });

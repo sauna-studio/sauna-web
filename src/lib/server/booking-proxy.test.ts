@@ -539,3 +539,99 @@ describe('before-checkout reservation reads', () => {
 		expect(cancel).toHaveBeenCalledOnce();
 	});
 });
+
+describe('reservation history reads', () => {
+	const detailPath = reservePath + '/' + reservationID;
+	const scope = '?scope=history';
+	const entry = {
+		...reservation,
+		createdAt: hold.createdAt,
+		status: 'confirmed',
+		paymentStatus: 'paid',
+		refundStatus: 'none',
+		needsReview: false,
+		actions: ['preview_cancellation']
+	};
+	const page = { scope: 'history', reservations: [entry] };
+	const line = {
+		productID: visit.productID,
+		productName: 'Synthetic sauna',
+		startsAt: visit.startsAt,
+		endsAt: visit.endsAt,
+		quantity: 1,
+		unitPriceMinor: '500',
+		totalMinor: '500'
+	};
+	const detail = { scope: 'history', reservation: entry, items: [line] };
+	const earlier = { ...reservation, createdAt: hold.createdAt };
+	function read(path = reservePath, search = scope) {
+		const url = new URL('/booking/api/' + path + search, authOrigin);
+		const request = new Request(url, {
+			headers: {
+				Host: url.host,
+				'Sec-Fetch-Site': 'same-origin',
+				'Sec-Fetch-Mode': 'cors',
+				'Sec-Fetch-Dest': 'empty',
+				Cookie: session
+			}
+		});
+		return { request, url, path };
+	}
+
+	it('forwards the explicit scope and returns the matching page or detail', async () => {
+		for (const [call, result] of [
+			[read(), page],
+			[read(reservePath, scope + '&limit=1&before=' + key), { ...page, nextBefore: reservationID }],
+			[read(), { scope: 'history', reservations: [] }],
+			[read(detailPath), detail]
+		] as const) {
+			const { response, fetcher } = await run(call, Response.json(result));
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual(result);
+			expect(fetcher.mock.calls[0][0]).toBe('http://127.0.0.1:8080/' + call.path + call.url.search);
+		}
+	});
+	it('never accepts the reply of one scope for the other, even when the page is empty', async () => {
+		for (const [call, result] of [
+			[read(), { reservations: [] }],
+			[read(), { reservations: [earlier] }],
+			[read(detailPath), { reservation: earlier, items: [line] }],
+			[read(reservePath, '?scope=before_checkout'), { scope: 'history', reservations: [] }],
+			[read(reservePath, '?scope=before_checkout'), page],
+			[read(detailPath, '?scope=before_checkout'), detail]
+		] as const) {
+			const { response } = await run(call, Response.json(result));
+			expect(response.status).toBe(503);
+		}
+	});
+	it('rejects unrelated bookings, provider identifiers and unavailable history', async () => {
+		for (const [call, result] of [
+			[read(), { ...page, reservations: [{ ...entry, facilityID: key }] }],
+			[read(), { ...page, nextBefore: reservationID }],
+			[read(reservePath, scope + '&before=' + reservationID), page],
+			[read(), { ...page, reservations: [{ ...entry, paymentID: 'pi_synthetic' }] }],
+			[read(detailPath), { ...detail, reservation: { ...entry, reservationID: key } }],
+			[read(detailPath), { ...detail, items: [{ ...line, totalMinor: '400' }] }]
+		] as const) {
+			const { response } = await run(call, Response.json(result));
+			expect(response.status).toBe(503);
+			expect(await response.json()).toEqual({ message: '予約操作を完了できませんでした。' });
+		}
+		const { response } = await run(read(), new Response('private', { status: 503 }));
+		expect(response.status).toBe(503);
+		expect(await response.text()).not.toContain('private');
+	});
+	it('refuses mixed scopes and detail filters before contacting the API', async () => {
+		for (const call of [
+			read(reservePath, scope + '&scope=before_checkout'),
+			read(reservePath, '?scope=History'),
+			read(reservePath, scope + '&userID=' + key),
+			read(detailPath, scope + '&limit=1'),
+			read(detailPath, scope + '&')
+		]) {
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(400);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	});
+});

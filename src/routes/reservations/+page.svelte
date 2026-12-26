@@ -14,7 +14,8 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Reservations } from '#lib/booking/reservations.svelte.js';
 	import { displayTime, money, interval } from '#lib/booking/cart.js';
-	import type { Summary } from '#lib/booking/client.js';
+	import { canCheckout, type Scope, type Summary } from '#lib/booking/client.js';
+	import { explanation, isOverdue, refundLabel, statusLabel } from '#lib/booking/status.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -29,12 +30,18 @@
 	});
 	let detail = $derived(history.detail);
 	let selected = $derived(detail?.reservation);
-	function statusLabel(item: Summary) {
-		if (item.status === 'cancelled') return '取消済み';
-		return item.status === 'expired' || history.now >= Date.parse(item.expiresAt)
-			? '期限切れ'
-			: '支払い待ち';
-	}
+	const scopes: { value: Scope; label: string; hint: string }[] = [
+		{
+			value: 'before_checkout',
+			label: '決済前の予約',
+			hint: '支払い待ち、支払い前に取り消した予約、期限切れ'
+		},
+		{
+			value: 'history',
+			label: '決済後も含むすべて',
+			hint: '予約の確定、取消、返金の状況も表示'
+		}
+	];
 	async function show(action: Parameters<Reservations['run']>[0]) {
 		if (navigating.to) return;
 		await history.run(action);
@@ -58,7 +65,7 @@
 </script>
 
 <svelte:head>
-	<title>決済前の予約 | Sauna Studio</title><meta name="robots" content="noindex" />
+	<title>予約の確認 | Sauna Studio</title><meta name="robots" content="noindex" />
 	<meta name="referrer" content="no-referrer" />
 </svelte:head>
 <div class="booking-page min-h-screen bg-background text-foreground">
@@ -81,13 +88,13 @@
 	</header>
 	<main id="main" class="mx-auto max-w-4xl px-5 pt-6 pb-20 sm:px-10">
 		<div class="mb-7">
-			<h1 class="text-3xl font-semibold tracking-tight">決済前の予約</h1>
+			<h1 class="text-3xl font-semibold tracking-tight">予約の確認</h1>
 			<p class="mt-3 text-sm leading-6 text-muted-foreground">
-				ログイン中のご本人が作成した予約を施設ごとに確認できます。仮押さえのみのものや、決済手続きを開始した予約は表示されません。
+				ログイン中のご本人が作成した予約を施設ごとに確認できます。仮押さえのみのものは表示されません。
 			</p>
 			<p class="mt-3 border-l-2 border-primary pl-3 text-sm leading-6">
 				<strong>Stripe から戻った方へ</strong><br />
-				決済や予約の確定状況はこの画面には表示されません。予約が一覧にない場合は施設にご確認ください。
+				この画面に戻っただけでは、支払いや予約は確定しません。「決済後も含むすべて」を選ぶと状況を確認できます。表示できない場合は施設にご確認ください。
 			</p>
 		</div>
 		<form
@@ -114,6 +121,40 @@
 					required
 				/>
 			</label>
+			<fieldset class="grid w-full min-w-0 gap-2">
+				<legend class="mb-2 text-sm font-semibold">表示する範囲</legend>
+				<div class="grid gap-2 sm:grid-cols-2">
+					{#each scopes as { value, label, hint } (value)}
+						<label
+							class="flex min-h-12 cursor-pointer items-start gap-3 rounded-xl border border-input bg-background p-3 has-checked:border-primary has-focus-visible:outline-2 has-focus-visible:outline-primary"
+						>
+							<input
+								class="mt-1 size-4 shrink-0 accent-primary"
+								type="radio"
+								name="scope"
+								aria-labelledby={`scope-${value}`}
+								aria-describedby={`scope-${value}-hint`}
+								{value}
+								checked={history.scope === value}
+								onchange={() => {
+									history.reset(
+										history.page
+											? '表示する範囲を変更しました。「予約を表示」を押してください。'
+											: ''
+									);
+									history.scope = value;
+								}}
+							/>
+							<span class="grid min-w-0 gap-1">
+								<span id={`scope-${value}`} class="text-sm font-semibold">{label}</span>
+								<span id={`scope-${value}-hint`} class="text-xs leading-5 text-muted-foreground">
+									{hint}
+								</span>
+							</span>
+						</label>
+					{/each}
+				</div>
+			</fieldset>
 			<Button
 				disabled={!ready || history.busy || !!navigating.to}
 				type="submit"
@@ -156,7 +197,7 @@
 						<div class="flex flex-wrap items-center justify-between gap-3">
 							<h2 id="result-title" class="text-xl font-semibold">予約の明細</h2>
 							<span class="rounded-full bg-secondary px-3 py-1 text-sm font-semibold">
-								{statusLabel(selected)}
+								{statusLabel(selected, history.now)}
 							</span>
 						</div>
 						<p class="mt-3 text-sm tabular-nums">
@@ -190,14 +231,27 @@
 							</strong>
 						</div>
 						<div class="mt-5 text-sm leading-6" aria-live="polite">
-							{#if statusLabel(selected) === '支払い待ち'}
+							{#if refundLabel(selected)}
+								<p class="font-semibold">返金の状況: {refundLabel(selected)}</p>
+							{/if}
+							<p>{explanation(selected, history.now)}</p>
+							{#if selected.needsReview}
+								<p class="mt-3 rounded-xl bg-secondary p-4">
+									<strong>施設での確認が必要です。</strong><br />
+									もう一度支払ったり予約し直したりする前に、予約IDを添えて施設にご連絡ください。
+								</p>
+							{:else if selected.actions.includes('preview_cancellation')}
+								<p class="mt-3 text-muted-foreground">
+									確定した予約の取消は、この画面では受け付けていません。施設にご連絡ください。
+								</p>
+							{/if}
+							{#if selected.actions.length && selected.status === 'pending_payment' && !isOverdue(selected, history.now)}
 								<p>
 									仮押さえ期限 {displayTime(selected.expiresAt)}:{selected.expiresAt.slice(
 										17,
 										19
 									)}（日本時間）
 								</p>
-								<p>予約は未確定です。</p>
 								{#if history.confirming === selected}
 									{@const target = selected}
 									<p id="cancel-question" class="mt-5 font-semibold">
@@ -224,9 +278,12 @@
 									</div>
 								{:else}
 									{@const target = selected}
-									{#if target.totalMinor !== '0'}
+									{@const resumes = target.actions.includes('resume_checkout')}
+									{#if canCheckout(target)}
 										<p id="checkout-info" class="mt-3 text-muted-foreground">
-											決済を始めると、この一覧からは予約を確認・取消できなくなります。
+											{resumes
+												? '始めた決済の画面をもう一度開きます。'
+												: '決済を始めると「決済前の予約」には表示されなくなり、この画面からは取り消せません。その後は「決済後も含むすべて」で状況を確認してください。表示できない場合は施設にご確認ください。'}
 										</p>
 										<Button
 											class="mt-3 min-h-12 w-full"
@@ -234,23 +291,22 @@
 											aria-describedby="checkout-info"
 											onclick={() => show({ type: 'checkout', selected: target })}
 										>
-											Stripe のテスト決済へ進む <ArrowRight aria-hidden="true" />
+											{resumes ? 'Stripe のテスト決済を再開' : 'Stripe のテスト決済へ進む'}
+											<ArrowRight aria-hidden="true" />
 										</Button>
 									{/if}
-									<Button
-										class="mt-3 min-h-12 w-full"
-										variant="outline"
-										disabled={history.busy}
-										id="cancel-booking"
-										onclick={() => setConfirmation(selected ?? null)}
-									>
-										予約を取り消す
-									</Button>
+									{#if target.actions.includes('cancel_hold')}
+										<Button
+											class="mt-3 min-h-12 w-full"
+											variant="outline"
+											disabled={history.busy}
+											id="cancel-booking"
+											onclick={() => setConfirmation(target)}
+										>
+											予約を取り消す
+										</Button>
+									{/if}
 								{/if}
-							{:else if statusLabel(selected) === '期限切れ'}
-								<p>仮押さえの期限を過ぎました。在庫への反映には時間がかかる場合があります。</p>
-							{:else}
-								<p>この予約は取り消されました。</p>
 							{/if}
 						</div>
 					</article>
@@ -261,7 +317,9 @@
 					</div>
 					{#if !history.page.reservations.length}
 						<p class="rounded-2xl border bg-card p-6">
-							この施設に表示できる決済前の予約はありません。
+							{history.scope === 'history'
+								? 'この施設に表示できる予約はありません。'
+								: 'この施設に表示できる決済前の予約はありません。決済を始めた予約は「決済後も含むすべて」で確認できます。表示できない場合は、予約し直す前に施設にご確認ください。'}
 						</p>
 					{:else}
 						<ul class="grid gap-3">
@@ -278,8 +336,14 @@
 												<span
 													class="w-fit rounded-full bg-secondary px-3 py-1 text-sm font-semibold"
 												>
-													{statusLabel(item)}
+													{statusLabel(item, history.now)}
 												</span>
+												{#if refundLabel(item)}
+													<span class="text-sm font-medium">{refundLabel(item)}</span>
+												{/if}
+												{#if item.needsReview && item.status !== 'under_review'}
+													<span class="text-sm font-medium">要確認</span>
+												{/if}
 												<span class="text-sm tabular-nums">
 													予約作成 {displayTime(item.createdAt)}
 												</span>

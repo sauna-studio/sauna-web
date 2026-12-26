@@ -91,7 +91,7 @@
 					class="mt-3 min-h-12 text-base sm:mt-6"
 					variant="ghost"
 				>
-					決済前の予約を確認
+					予約を確認
 				</Button>
 			</div>
 			<div
