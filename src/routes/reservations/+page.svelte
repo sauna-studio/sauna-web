@@ -243,7 +243,7 @@
 									<strong>施設での確認が必要です。</strong><br />
 									もう一度支払ったり予約し直したりする前に、予約IDを添えて施設にご連絡ください。
 								</p>
-							{:else if selected.actions.includes('preview_cancellation')}
+							{:else if selected.status === 'confirmed' && detail.items.every((line) => history.now < Date.parse(line.startsAt))}
 								<p class="mt-3 text-muted-foreground">
 									確定した予約の取消は、この画面では受け付けていません。施設にご連絡ください。
 								</p>

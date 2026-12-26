@@ -624,6 +624,12 @@ for (const [name, change, badge, texts] of [
 		['お支払いと予約が確定しています', 'この画面では受け付けていません']
 	],
 	[
+		'a confirmed booking when the API accepts no cancellations',
+		{ status: 'confirmed', paymentStatus: 'paid' },
+		'予約確定',
+		['お支払いと予約が確定しています', 'この画面では受け付けていません']
+	],
+	[
 		'a confirmed booking that staff must review',
 		{ status: 'confirmed', paymentStatus: 'paid', needsReview: true },
 		'予約確定',
@@ -673,6 +679,29 @@ for (const [name, change, badge, texts] of [
 		expect(page.url().includes(reservationID)).toBe(false);
 		expect(writes()).toBe(0);
 	});
+
+test('cancellation guidance ends when the first visit starts or staff must review', async ({
+	page
+}) => {
+	const { show, open, panel, state } = await openHistory(page, {
+		status: 'confirmed',
+		paymentStatus: 'paid',
+		actions: []
+	});
+	const guidance = panel.getByText(/この画面では受け付けていません/);
+	await show.click();
+	await open.click();
+	await expect(guidance).toBeVisible();
+	await page.clock.setFixedTime(new Date(detail.items[0].startsAt));
+	await expect(guidance).toHaveCount(0);
+	await expect(panel).toContainText('お支払いと予約が確定しています');
+	await page.clock.setFixedTime(new Date('2031-01-01T01:07:00Z'));
+	state.entry = { ...state.entry, needsReview: true };
+	await show.click();
+	await open.click();
+	await expect(panel).toContainText('施設での確認が必要です');
+	await expect(guidance).toHaveCount(0);
+});
 
 test('unavailable history is explained and never replaced with the earlier list', async ({
 	page
