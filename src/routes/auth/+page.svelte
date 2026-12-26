@@ -11,7 +11,7 @@
 		endSession,
 		type AuthSession
 	} from '#lib/auth/client.js';
-	import { clearCart, hasCart } from '#lib/booking/storage.js';
+	import { clearCancellations, clearCart, hasCart } from '#lib/booking/storage.js';
 	import type { PageProps } from './$types';
 	let { data }: PageProps = $props();
 	let hasSelection = $state(false);
@@ -29,6 +29,7 @@
 	function forgetCart() {
 		notifySessionChange();
 		clearCart();
+		clearCancellations();
 		hasSelection = false;
 	}
 	let session = $state<AuthSession | null>(null);

@@ -9,8 +9,12 @@ import {
 	type Quote,
 	type Hold
 } from './cart.js';
+import type { z } from 'zod';
 import {
+	cancellationPreviewSchema,
+	cancellationReceiptSchema,
 	checkoutSchema,
+	type pendingCancellationSchema,
 	quoteSchema,
 	holdSchema,
 	reservationSchema,
@@ -29,6 +33,8 @@ type Schemas = components['schemas'];
 export type Scope = 'before_checkout' | 'history';
 export type Summary = Schemas['ReservationHistoryEntry'];
 export type Page = Pick<Schemas['ReservationHistoryPage'], 'reservations' | 'nextBefore'>;
+export type CancellationOffer = Schemas['CancellationPreview'];
+export type PendingCancellation = z.infer<typeof pendingCancellationSchema>;
 export type Detail = Pick<Schemas['ReservationHistoryDetail'], 'reservation' | 'items'>;
 
 // The earlier scope has no actions of its own. Every pending booking in it
@@ -57,6 +63,15 @@ export const canCheckout = ({ actions }: Summary) =>
 const origin = 'http://localhost:5173' as const;
 function verify(response: Response, status = 200) {
 	if (response.status !== status) throw new BookingFailure(response.status);
+}
+function verifyReceipt(pending: PendingCancellation, data: unknown) {
+	const receipt = cancellationReceiptSchema.parse(data);
+	if (
+		receipt.currency !== pending.currency ||
+		receipt.feeMinor !== pending.feeMinor ||
+		receipt.refundMinor !== pending.refundMinor
+	)
+		throw new BookingFailure(503);
 }
 export function bookingClient(facilityID: string, csrf: string, signal: AbortSignal) {
 	const api = createClient<paths>({
@@ -186,6 +201,46 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 			)
 				throw new BookingFailure(503);
 			return result.data.checkoutURL;
+		},
+		async previewCancellation({ reservation, items }: Detail) {
+			if (!sameID(reservation.facilityID, facilityID)) throw new BookingFailure(400);
+			const { response, data } = await api.POST(
+				'/facilities/{facilityID}/reservation-cancellations/preview',
+				{ params: { path, header }, body: { reservationID: reservation.reservationID } }
+			);
+			verify(response);
+			const offer = cancellationPreviewSchema.parse(data);
+			const first = Math.min(...items.map((item) => Date.parse(item.startsAt)));
+			if (
+				offer.currency !== reservation.currency ||
+				BigInt(offer.feeMinor) + BigInt(offer.refundMinor) !== BigInt(reservation.totalMinor) ||
+				Date.parse(offer.firstUseAt) !== first
+			)
+				throw new BookingFailure(503);
+			return offer;
+		},
+		async requestCancellation(pending: PendingCancellation) {
+			const { reservationID, requestID, currency, feeMinor, refundMinor } = pending;
+			if (!sameID(pending.facilityID, facilityID)) throw new BookingFailure(400);
+			const { response, data } = await api.POST(
+				'/facilities/{facilityID}/reservation-cancellations',
+				{
+					params: { path, header: { ...header, 'Idempotency-Key': requestID } },
+					body: { reservationID, currency, feeMinor, refundMinor }
+				}
+			);
+			verify(response);
+			verifyReceipt(pending, data);
+		},
+		async cancellationReceipt(pending: PendingCancellation) {
+			const { reservationID, requestID } = pending;
+			if (!sameID(pending.facilityID, facilityID)) throw new BookingFailure(400);
+			const { response, data } = await api.POST(
+				'/facilities/{facilityID}/reservation-cancellations/receipt',
+				{ params: { path, header }, body: { reservationID, requestID } }
+			);
+			verify(response);
+			verifyReceipt(pending, data);
 		},
 		async cancel(hold: Pick<Hold, 'facilityID' | 'holdID'>) {
 			if (!sameID(facilityID, hold.facilityID)) throw new BookingFailure(400);

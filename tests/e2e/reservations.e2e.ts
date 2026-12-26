@@ -618,12 +618,6 @@ for (const [name, change, badge, texts] of [
 		['予約の確定を待っています']
 	],
 	[
-		'a confirmed booking',
-		{ status: 'confirmed', paymentStatus: 'paid', actions: ['preview_cancellation'] },
-		'予約確定',
-		['お支払いと予約が確定しています', 'この画面では受け付けていません']
-	],
-	[
 		'a confirmed booking when the API accepts no cancellations',
 		{ status: 'confirmed', paymentStatus: 'paid' },
 		'予約確定',
@@ -818,4 +812,295 @@ test('a detail that contradicts the list cannot reopen a cancelled booking', asy
 	await expect(page.locator('#notice')).toContainText('取得できません');
 	await expect(pay).toHaveCount(0);
 	await expect(cancel).toHaveCount(0);
+});
+
+const cancelBase = '/booking/api/facilities/' + facilityID + '/reservation-cancellations';
+const refund = { currency: 'JPY', feeMinor: '0', refundMinor: '3200' };
+const keep = { currency: 'JPY', feeMinor: '3200', refundMinor: '0' };
+const cancellable = {
+	status: 'confirmed',
+	paymentStatus: 'paid',
+	actions: ['preview_cancellation']
+} satisfies Partial<Entry>;
+type Reply = { status?: number; json?: object } | 'lost';
+
+async function openCancellation(page: Page, terms = refund) {
+	const view = await openHistory(page, cancellable);
+	const calls: { path: string; key: string | undefined; body: object }[] = [];
+	const replies: Record<string, Reply[]> = { '/preview': [], '': [], '/receipt': [] };
+	const receipt = { ...terms, acceptedAt: '2031-01-01T01:07:00.000001Z' };
+	const offer = {
+		...terms,
+		customerRule: 'at_least_24_hours_before',
+		firstUseAt: detail.items[0].startsAt
+	};
+	await page.route('**' + cancelBase + '**', (route) => {
+		const request = route.request();
+		const suffix = new URL(request.url()).pathname.slice(cancelBase.length);
+		expect(request.method()).toBe('POST');
+		expect(request.headers()['x-sauna-csrf'] === view.user.csrfToken).toBe(true);
+		calls.push({
+			path: suffix,
+			key: request.headers()['idempotency-key'],
+			body: request.postDataJSON()
+		});
+		const reply = replies[suffix].shift() ?? { json: suffix === '/preview' ? offer : receipt };
+		if (reply === 'lost') return route.abort();
+		return route.fulfill({ headers: { 'Cache-Control': 'no-store' }, json: {}, ...reply });
+	});
+	await view.show.click();
+	await view.open.click();
+	const button = (name: string) => page.getByRole('button', { name, exact: true });
+	return {
+		...view,
+		calls,
+		replies,
+		preview: button('取消料を確認'),
+		apply: button('取消を申請'),
+		lookup: button('申請結果を確認'),
+		resend: button('同じ内容で申請し直す'),
+		notice: page.locator('#notice'),
+		saved: () => page.evaluate(() => sessionStorage.getItem('sauna.cancellation.v1'))
+	};
+}
+
+test('a customer applies only after reviewing the refund and acceptance is not shown as a refund', async ({
+	page
+}) => {
+	const view = await openCancellation(page);
+	const { panel, preview, apply, calls, notice } = view;
+	await expect(panel).toContainText('確認だけでは取り消されません');
+	await preview.press('Enter');
+	const terms = page.getByRole('group', { name: '予約全体の取消内容' });
+	await expect(terms).toContainText('3,200円');
+	await expect(terms).toContainText('2031-04-30 15:00');
+	await expect(terms).toContainText('元に戻せません');
+	await expect(apply).toHaveAccessibleDescription(/取消料 0円 返金予定額 3,200円.*元に戻せません/);
+	const decline = terms.getByRole('button', { name: '戻る' });
+	await expect(decline).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(preview).toBeFocused();
+	await expect(apply).toHaveCount(0);
+	expect(calls).toEqual([{ path: '/preview', key: undefined, body: { reservationID } }]);
+	expect(await view.saved()).toBeNull();
+	await preview.click();
+	expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+	await apply.click();
+	await expect(notice).toContainText('取消を受け付けました。返金はまだ完了していません');
+	await expect(notice).not.toContainText('3,200円');
+	await expect(notice).toBeFocused();
+	expect(calls.map((call) => call.path)).toEqual(['/preview', '/preview', '']);
+	expect(calls[2].body).toEqual({ reservationID, ...refund });
+	expect(calls[2].key).toMatch(
+		/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/
+	);
+	expect(await view.saved()).toBeNull();
+	expect(page.url().includes(reservationID)).toBe(false);
+});
+
+test('a full cancellation fee is explained before the application', async ({ page }) => {
+	const { preview, apply, notice, calls } = await openCancellation(page, keep);
+	await preview.click();
+	await expect(page.getByRole('group', { name: '予約全体の取消内容' })).toContainText(
+		'24時間を切っているため、返金はありません'
+	);
+	await apply.click();
+	await expect(notice).toContainText('返金はありません');
+	expect(calls[1].body).toEqual({ reservationID, ...keep });
+});
+
+test('changed terms are never accepted automatically', async ({ page }) => {
+	const { preview, apply, replies, calls, notice, saved } = await openCancellation(page);
+	replies[''].push({ status: 409 });
+	replies['/receipt'].push({ status: 404 });
+	await preview.click();
+	await apply.click();
+	await expect(notice).toContainText('取消を受け付けられませんでした');
+	expect(calls.map((call) => call.path)).toEqual(['/preview', '', '/receipt']);
+	expect(await saved()).toBeNull();
+});
+
+for (const accepted of [true, false])
+	test(`a lost reply is looked up with the original key when it was ${accepted ? 'accepted' : 'not confirmed'}`, async ({
+		page
+	}) => {
+		const view = await openCancellation(page);
+		const { preview, apply, lookup, resend, replies, calls, notice, show, open } = view;
+		replies[''].push('lost');
+		if (!accepted) replies['/receipt'].push({ status: 404 });
+		await preview.click();
+		await apply.click();
+		await expect(notice).toContainText('申請結果を確認できていません');
+		const stored = await view.saved();
+		expect(stored).toMatch(/^v1\./);
+		expect(stored?.includes(reservationID)).toBe(false);
+		await page.reload();
+		await page.getByRole('radio', { name: '決済後も含むすべて' }).check();
+		await show.click();
+		await open.click();
+		await expect(view.panel).toContainText('取消の申請結果が未確認です');
+		await expect(preview).toHaveCount(0);
+		await expect(resend).toHaveCount(0);
+		// Reloading and opening the booking must not submit or look up anything.
+		expect(calls.map((call) => call.path)).toEqual(['/preview', '']);
+		await lookup.click();
+		if (!accepted) {
+			await expect(notice).toContainText('処理中の可能性があります');
+			await expect(notice).not.toContainText('失敗');
+			expect(calls).toHaveLength(3);
+			await resend.click();
+			await expect.poll(() => calls[3]).toEqual(calls[1]);
+		}
+		await expect(notice).toContainText('取消を受け付けました');
+		expect(calls[2]).toEqual({
+			path: '/receipt',
+			key: undefined,
+			body: { reservationID, requestID: calls[1].key }
+		});
+		expect(calls).toHaveLength(accepted ? 3 : 4);
+		expect(await view.saved()).toBeNull();
+	});
+
+test('another login cannot see an unresolved application and a cancelled booking resolves it', async ({
+	page
+}) => {
+	const view = await openCancellation(page);
+	const { preview, apply, lookup, replies, show, open, user, state, panel } = view;
+	replies[''].push('lost');
+	await preview.click();
+	await apply.click();
+	await expect(view.notice).toContainText('申請結果を確認できていません');
+	const token = user.csrfToken;
+	user.csrfToken = 'c'.repeat(43);
+	await show.click();
+	await open.click();
+	await expect(preview).toBeVisible();
+	await expect(lookup).toHaveCount(0);
+	user.csrfToken = token;
+	await page.reload();
+	await page.getByRole('radio', { name: '決済後も含むすべて' }).check();
+	await show.click();
+	await open.click();
+	await expect(lookup).toBeVisible();
+	state.entry = { ...state.entry, status: 'cancelled', refundStatus: 'pending', actions: [] };
+	await show.click();
+	await open.click();
+	await expect(panel).toContainText('返金手続き中');
+	await expect(lookup).toHaveCount(0);
+	expect(await view.saved()).toBeNull();
+});
+
+test('nothing is submitted when the application key cannot be kept', async ({ page }) => {
+	const { preview, apply, calls, notice } = await openCancellation(page);
+	await preview.click();
+	await page.evaluate(() => {
+		Storage.prototype.setItem = () => {
+			throw new DOMException('full', 'QuotaExceededError');
+		};
+	});
+	await apply.click();
+	await expect(notice).toContainText('取消を申請していません');
+	expect(calls.map((call) => call.path)).toEqual(['/preview']);
+});
+
+for (const [name, leave] of [
+	['leaving', (page) => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
+	['editing the facility', (page) => page.getByLabel('施設ID').pressSequentially('123')],
+	['changing the range', (page) => page.getByRole('radio', { name: '決済前の予約' }).check()]
+] satisfies [string, (page: Page) => Promise<unknown>][])
+	test(`${name} during an application reports an unknown result and keeps the key`, async ({
+		page
+	}) => {
+		const view = await openCancellation(page);
+		const { preview, apply, notice } = view;
+		const reply = Promise.withResolvers<void>();
+		let applications = 0;
+		await page.route('**' + cancelBase, async (route) => {
+			applications += 1;
+			await reply.promise;
+			await route.fulfill({ status: 503, json: {} }).catch(() => {});
+		});
+		await preview.click();
+		await expect(apply).toBeEnabled();
+		const sent = page.waitForRequest('**' + cancelBase);
+		await page.evaluate(() => {
+			const button = [...document.querySelectorAll('button')].find(
+				(item) => item.textContent?.trim() === '取消を申請'
+			)!;
+			button.click();
+			button.click();
+		});
+		await sent;
+		await leave(page);
+		await expect(notice).toContainText('申請結果を確認できていません');
+		reply.resolve();
+		await expect(apply).toHaveCount(0);
+		expect(applications).toBe(1);
+		expect(await view.saved()).toMatch(/^v1\./);
+	});
+
+test('an offer that does not match the booking is not shown', async ({ page }) => {
+	const { preview, apply, replies, notice, calls } = await openCancellation(page);
+	replies['/preview'].push({
+		json: {
+			...refund,
+			refundMinor: '3199',
+			customerRule: 'at_least_24_hours_before',
+			firstUseAt: detail.items[0].startsAt
+		}
+	});
+	await preview.click();
+	await expect(notice).toContainText('取消は申請していません');
+	await expect(notice).not.toContainText('決済前の予約');
+	await expect(apply).toHaveCount(0);
+	expect(calls).toHaveLength(1);
+});
+
+test('a refused resend still finds an application that was accepted earlier', async ({ page }) => {
+	const view = await openCancellation(page);
+	const { preview, apply, lookup, resend, replies, calls, notice, show, open } = view;
+	replies[''].push('lost', { status: 409 });
+	replies['/receipt'].push({ status: 404 });
+	await preview.click();
+	await apply.click();
+	await expect(notice).toContainText('申請結果を確認できていません');
+	await show.click();
+	await open.click();
+	await lookup.click();
+	await resend.click();
+	await expect(notice).toContainText('取消を受け付けました');
+	expect(calls.map((call) => call.path)).toEqual(['/preview', '', '/receipt', '', '/receipt']);
+	expect(await view.saved()).toBeNull();
+});
+
+for (const [name, reply] of [
+	['a session that ended', { status: 401 }],
+	['a refused session', { status: 403 }],
+	['a rate limit', { status: 429 }],
+	['a receipt for other terms', { json: { ...keep, acceptedAt: '2031-01-01T01:07:00.000001Z' } }]
+] satisfies [string, Reply][])
+	test(`${name} leaves an application unresolved`, async ({ page }) => {
+		const view = await openCancellation(page);
+		const { preview, apply, notice, calls, replies } = view;
+		replies[''].push(reply);
+		await preview.click();
+		await apply.click();
+		await expect(notice).toContainText(/申請結果(は未確認|を確認できていません)/);
+		await expect(notice).not.toContainText('受け付けました');
+		expect(calls.map((call) => call.path)).toEqual(['/preview', '']);
+		expect(await view.saved()).toMatch(/^v1\./);
+	});
+
+test('an offer ends when the first visit starts', async ({ page }) => {
+	const { preview, apply, replies, notice, panel, calls } = await openCancellation(page);
+	replies['/preview'].push({
+		json: { ...refund, customerRule: 'before_start', firstUseAt: detail.items[0].startsAt }
+	});
+	await preview.click();
+	await expect(panel).toContainText('2031-05-01 15:00、日本時間）より前に受け付けた場合は、全額');
+	await page.clock.setFixedTime(new Date(detail.items[0].startsAt));
+	await expect(apply).toHaveCount(0);
+	await expect(preview).toHaveCount(0);
+	await expect(notice).toContainText('最初の利用開始時刻を過ぎた');
+	expect(calls).toHaveLength(1);
 });

@@ -59,3 +59,9 @@ Measured foreground and background colors from computed styles in desktop Chromi
 | Availability search button text on hover, light / dark | 4.78:1 / 5.45:1 |
 
 This check does not cover Safari, Firefox, physical devices, assistive technologies, forced colors, admin clients or payments. Cross-client accessibility remains open in [Web #7](https://github.com/sauna-studio/sauna-web/issues/7).
+
+## Cancelling a confirmed booking (Web #90, 2026-12-26)
+
+Playwright ran against synthetic replies in Chromium at desktop and emulated mobile widths. It covered the offer and its focus order, acceptance, a full fee, changed terms, a lost reply with and without a receipt, a refused resend, session loss, leaving or editing the form during an application, blocked storage and the start of the first visit. Encrypted cart records opened in both directions between the previous and the new storage code.
+
+No real API accepted a cancellation from this page, because the executable does not enable it. Screen readers, physical devices, other browsers and actual refunds were not tested.

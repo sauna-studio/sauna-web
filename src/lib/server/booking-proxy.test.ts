@@ -635,3 +635,102 @@ describe('reservation history reads', () => {
 		}
 	});
 });
+
+describe('cancellation of a confirmed booking', () => {
+	const base = `${prefix}/reservation-cancellations`;
+	const requestID = 'eeeeeeee-0000-4000-8000-000000000009';
+	const terms = { currency: 'JPY', feeMinor: '0', refundMinor: '500' };
+	const offer = {
+		...terms,
+		customerRule: 'at_least_24_hours_before',
+		firstUseAt: '2100-01-01T06:00:00Z'
+	};
+	const receipt = { ...terms, acceptedAt: '2099-12-30T06:00:00.000001Z' };
+	const secret = { headers: { 'Cache-Control': 'no-store' } };
+	const send = (suffix: string, body: object, idempotency?: string) => {
+		const call = input(base + suffix, JSON.stringify(body));
+		if (idempotency) call.request.headers.set('Idempotency-Key', idempotency);
+		else call.request.headers.delete('Idempotency-Key');
+		return call;
+	};
+
+	it('forwards each operation once with only its own fields', async () => {
+		for (const [suffix, body, idempotency, reply] of [
+			['/preview', { reservationID }, undefined, offer],
+			['', { reservationID, ...terms }, requestID, receipt],
+			['/receipt', { reservationID, requestID }, undefined, receipt]
+		] as const) {
+			const { response, fetcher } = await run(
+				send(suffix, body, idempotency),
+				Response.json(reply, secret)
+			);
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual(reply);
+			expect(response.headers.get('Cache-Control')).toBe('no-store');
+			expect(fetcher).toHaveBeenCalledTimes(1);
+			const [target, options] = fetcher.mock.calls[0];
+			expect(target).toBe('http://127.0.0.1:8080/' + base + suffix);
+			expect(await new Response(options?.body).json()).toEqual(body);
+			const forwarded = new Headers(options?.headers);
+			expect(forwarded.get('Idempotency-Key')).toBe(idempotency ?? null);
+			expect(forwarded.get('X-Sauna-CSRF') === csrf).toBe(true);
+		}
+	});
+	it('rejects missing or misplaced keys, mixed amounts and extra fields before the API', async () => {
+		const request = { reservationID, ...terms };
+		for (const call of [
+			send('', request),
+			send('', request, 'not-a-key'),
+			send('', request, 'eeeeeeee-0000-1000-8000-000000000009'),
+			send('/preview', { reservationID }, requestID),
+			send('/receipt', { reservationID, requestID }, requestID),
+			send('', { ...request, feeMinor: '500' }, requestID),
+			send('', { ...request, refundMinor: '0' }, requestID),
+			send('', { ...request, refundMinor: 500 }, requestID),
+			send('', { ...request, requestID }, requestID),
+			send('', { ...request, reason: 'facility' }, requestID),
+			send('/preview', { reservationID, currency: 'JPY' }),
+			send('/receipt', { reservationID }),
+			send('/receipt', { reservationID, requestID: 'eeeeeeee-0000-1000-8000-000000000009' })
+		]) {
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(400);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+		for (const suffix of ['/other', '/preview/' + reservationID, '/']) {
+			const { response, fetcher } = await run(send(suffix, { reservationID }));
+			expect(response.status).toBe(404);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+		const unsafe = send('', request, requestID);
+		unsafe.request.headers.delete('X-Sauna-CSRF');
+		const { response, fetcher } = await run(unsafe);
+		expect(response.status).toBe(403);
+		expect(fetcher).not.toHaveBeenCalled();
+	});
+	it('does not pass on receipts for other terms, cacheable replies or malformed offers', async () => {
+		const request = () => send('', { reservationID, ...terms }, requestID);
+		const preview = () => send('/preview', { reservationID });
+		for (const [call, reply, init] of [
+			[request(), { ...receipt, feeMinor: '500', refundMinor: '0' }, secret],
+			[request(), { ...receipt, refundMinor: '499' }, secret],
+			[request(), { ...receipt, currency: 'USD' }, secret],
+			[request(), { ...receipt, acceptedAt: '2099-12-30T06:00:00Z' }, secret],
+			[request(), { ...receipt, refundID: 're_synthetic' }, secret],
+			[request(), receipt, undefined],
+			[request(), offer, secret],
+			[preview(), offer, undefined],
+			[preview(), { ...offer, feeMinor: '1' }, secret],
+			[preview(), { ...offer, customerRule: 'manual_review' }, secret],
+			[
+				preview(),
+				{ ...offer, customerRule: 'before_start', feeMinor: '500', refundMinor: '0' },
+				secret
+			]
+		] as const) {
+			const { response } = await run(call, Response.json(reply, init));
+			expect(response.status).toBe(503);
+			expect(await response.json()).toEqual({ message: '予約操作を完了できませんでした。' });
+		}
+	});
+});
