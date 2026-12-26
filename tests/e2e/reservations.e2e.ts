@@ -624,6 +624,12 @@ for (const [name, change, badge, texts] of [
 		['お支払いと予約が確定しています', 'この画面では受け付けていません']
 	],
 	[
+		'a confirmed booking when the API accepts no cancellations',
+		{ status: 'confirmed', paymentStatus: 'paid' },
+		'予約確定',
+		['お支払いと予約が確定しています', 'この画面では受け付けていません']
+	],
+	[
 		'a confirmed booking that staff must review',
 		{ status: 'confirmed', paymentStatus: 'paid', needsReview: true },
 		'予約確定',
