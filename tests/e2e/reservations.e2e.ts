@@ -701,22 +701,34 @@ test('unavailable history is explained and never replaced with the earlier list'
 	await expect(page.locator('#notice')).toContainText('範囲を変更しました');
 });
 
-test('changing the range discards a list that is still loading', async ({ page }) => {
-	const { show, open } = await openHistory(page, {});
-	const reply = Promise.withResolvers<void>();
-	await page.route('**' + path + '?*', async (route) => {
-		await reply.promise;
-		await route.fulfill({ json: { scope: 'history', reservations: [entry] } }).catch(() => {});
+for (const shown of [false, true])
+	test(`changing the range discards a list that is still loading ${shown ? 'over a previous page' : 'for the first time'}`, async ({
+		page
+	}) => {
+		const { show, open } = await openHistory(page, {});
+		if (shown) {
+			await show.click();
+			await expect(open).toBeVisible();
+		}
+		const reply = Promise.withResolvers<void>();
+		await page.route('**' + path + '?*', async (route) => {
+			await reply.promise;
+			await route.fulfill({ json: { scope: 'history', reservations: [entry] } }).catch(() => {});
+		});
+		const started = page.waitForRequest('**' + path + '?*');
+		await show.click();
+		await started;
+		const all = page.getByRole('radio', { name: '決済後も含むすべて' });
+		const earlier = page.getByRole('radio', { name: '決済前の予約' });
+		await all.press('ArrowLeft');
+		await expect(earlier).toBeChecked();
+		reply.resolve();
+		await expect(show).toBeEnabled();
+		await expect(page.locator('#notice')).toContainText('範囲を変更しました');
+		await expect(earlier).toBeFocused();
+		await expect(open).toHaveCount(0);
+		await expect(page.getByRole('heading', { name: '予約一覧' })).toHaveCount(0);
 	});
-	const started = page.waitForRequest('**' + path + '?*');
-	await show.click();
-	await started;
-	await page.getByRole('radio', { name: /決済前の予約/ }).check();
-	reply.resolve();
-	await expect(show).toBeEnabled();
-	await expect(open).toHaveCount(0);
-	await expect(page.getByRole('heading', { name: '予約一覧' })).toHaveCount(0);
-});
 
 test('only the operations in the reply are offered and an unfinished checkout resumes once', async ({
 	page

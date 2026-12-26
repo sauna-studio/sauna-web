@@ -44,8 +44,11 @@
 	];
 	async function show(action: Parameters<Reservations['run']>[0]) {
 		if (navigating.to) return;
+		const { scope } = history;
 		await history.run(action);
 		await tick();
+		// Changing the range cancels the request. Keep focus on the selected range.
+		if (scope !== history.scope) return;
 		if (action.type === 'cancel' && document.activeElement !== document.body) return;
 		if (!document.hidden) document.getElementById(history.notice ? 'notice' : 'results')?.focus();
 	}
@@ -138,7 +141,7 @@
 								checked={history.scope === value}
 								onchange={() => {
 									history.reset(
-										history.page
+										history.page || history.busy
 											? '表示する範囲を変更しました。「予約を表示」を押してください。'
 											: ''
 									);
