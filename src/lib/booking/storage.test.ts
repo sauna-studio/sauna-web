@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ZodError } from 'zod';
 import {
 	clearCancellations,
 	forgetCancellation,
@@ -32,6 +33,39 @@ beforeEach(() => {
 	});
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it('opens cart records in the stored v1 format', async () => {
+	// Written out here so that a change to the shared code cannot lose saved carts.
+	const label = new TextEncoder().encode('sauna.cart.v1');
+	const salt = new Uint8Array(16).fill(1);
+	const iv = new Uint8Array(12).fill(2);
+	const material = await crypto.subtle.importKey(
+		'raw',
+		new TextEncoder().encode(token),
+		'HKDF',
+		false,
+		['deriveKey']
+	);
+	const key = await crypto.subtle.deriveKey(
+		{ name: 'HKDF', hash: 'SHA-256', salt, info: label },
+		material,
+		{ name: 'AES-GCM', length: 256 },
+		false,
+		['encrypt']
+	);
+	const cipher = await crypto.subtle.encrypt(
+		{ name: 'AES-GCM', iv, additionalData: label },
+		key,
+		new TextEncoder().encode('{}')
+	);
+	items.set(
+		'sauna.cart.v1',
+		'v1.' + new Uint8Array([...salt, ...iv, ...new Uint8Array(cipher)]).toBase64()
+	);
+	// The schema rejects the empty record only after it was decrypted.
+	await expect(readProgress(token)).rejects.toBeInstanceOf(ZodError);
+	await expect(readProgress('b'.repeat(43))).rejects.not.toBeInstanceOf(ZodError);
+});
 
 describe('unresolved cancellations', () => {
 	it('keeps one application per booking without readable identifiers', async () => {

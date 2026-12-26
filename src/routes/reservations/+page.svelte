@@ -21,7 +21,7 @@
 	let { data }: PageProps = $props();
 	const history = new Reservations();
 	// The old page stays interactive while the next route is loading.
-	beforeNavigate(() => history.reset());
+	beforeNavigate(() => history.interrupt());
 	let ready = $state(false);
 	onMount(() => {
 		history.facility = data.facilityID;

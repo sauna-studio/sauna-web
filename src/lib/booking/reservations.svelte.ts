@@ -60,6 +60,7 @@ export class Reservations {
 	private owner: AuthSession | null = null;
 	private request = new AbortController();
 	private applying = false;
+	private unsettled = false;
 
 	reset(message = '') {
 		this.request.abort();
@@ -70,6 +71,7 @@ export class Reservations {
 		this.pending = null;
 		this.resendable = false;
 		this.applying = false;
+		this.unsettled = false;
 		this.owner = null;
 		this.busy = false;
 		this.login = false;
@@ -78,17 +80,26 @@ export class Reservations {
 
 	/** Closes the data for an outside reason. An application in flight stays unknown. */
 	interrupt(message = '') {
-		this.reset(this.applying ? unknownResult : message);
+		if (this.applying || this.unsettled) this.unknown();
+		else this.reset(message);
+	}
+
+	/** Later edits to the form must not remove this warning. Only a new search does. */
+	private unknown() {
+		this.reset(unknownResult);
+		this.unsettled = true;
 	}
 
 	private lost() {
+		const { applying } = this;
 		this.reset(
 			'ログインが必要です。セッションを確認してから、もう一度検索してください。' +
-				(this.applying
+				(applying
 					? '取消の申請結果は未確認です。「決済後も含むすべて」で予約の状況を確認してください。'
 					: '')
 		);
 		this.login = true;
+		this.unsettled = applying;
 	}
 
 	closeDetail() {
@@ -295,6 +306,7 @@ export class Reservations {
 		const scope = this.scope;
 		this.confirming = null;
 		this.offer = null;
+		this.unsettled = false;
 		this.busy = true;
 		this.notice = '';
 		this.login = false;
@@ -374,7 +386,7 @@ export class Reservations {
 			if (signal.aborted) return;
 			const status = error instanceof BookingFailure ? error.status : 0;
 			if (status === 401 || status === 403) this.lost();
-			else if (this.applying && status !== 429) this.reset(unknownResult);
+			else if (this.applying || action.type === 'lookup') this.unknown();
 			else if (action.type === 'preview' && status !== 429)
 				this.reset(
 					'取消料と返金予定額を確認できませんでした。取消は申請していません。もう一度検索して予約の状況を確認するか、施設にご連絡ください。'
@@ -391,7 +403,6 @@ export class Reservations {
 					'決済画面を開けませんでした。支払い状況は未確認です。もう一度検索してください。' +
 						checkElsewhere
 				);
-			else if (action.type === 'lookup') this.reset(unknownResult);
 			else if (action.type === 'cancel')
 				this.reset('取消の結果を確認できません。再検索して予約の状態を確認してください。');
 			else

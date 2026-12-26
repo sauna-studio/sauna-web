@@ -1005,7 +1005,7 @@ test('nothing is submitted when the application key cannot be kept', async ({ pa
 
 for (const [name, leave] of [
 	['leaving', (page) => page.evaluate(() => window.dispatchEvent(new Event('blur')))],
-	['editing the facility', (page) => page.getByLabel('施設ID').fill('other')],
+	['editing the facility', (page) => page.getByLabel('施設ID').pressSequentially('123')],
 	['changing the range', (page) => page.getByRole('radio', { name: '決済前の予約' }).check()]
 ] satisfies [string, (page: Page) => Promise<unknown>][])
 	test(`${name} during an application reports an unknown result and keeps the key`, async ({
@@ -1075,6 +1075,8 @@ test('a refused resend still finds an application that was accepted earlier', as
 
 for (const [name, reply] of [
 	['a session that ended', { status: 401 }],
+	['a refused session', { status: 403 }],
+	['a rate limit', { status: 429 }],
 	['a receipt for other terms', { json: { ...keep, acceptedAt: '2031-01-01T01:07:00.000001Z' } }]
 ] satisfies [string, Reply][])
 	test(`${name} leaves an application unresolved`, async ({ page }) => {

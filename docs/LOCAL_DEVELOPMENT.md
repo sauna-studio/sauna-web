@@ -105,7 +105,7 @@ The page follows [ADR-0051](https://github.com/sauna-studio/sauna-docs/blob/main
 
 If the reply is lost or the customer leaves, the next look at that booking shows the unresolved application. The customer looks it up with the original ID. A missing receipt does not prove a failure. Only then can the customer send the same application again, with the same ID and terms.
 
-The unresolved record is encrypted in the current tab with a key derived from the session's CSRF token, like the cart. Another login cannot read it. It is removed after a receipt, once the history shows the booking as cancelled, and on sign-out. After a 409 the page checks the session and looks for a receipt before it removes the record.
+The unresolved record is encrypted in the current tab with a key derived from the session's CSRF token, like the cart. Another login cannot read it. It is removed after a receipt, once the history shows the booking as cancelled, and on sign-out in that tab. After a 409 the page checks the session and looks for a receipt before it removes the record.
 
 The same customer cannot recover the record after signing in again. The history then shows whether the booking was cancelled. A new application cannot cause a second cancellation because the API accepts one per booking.
 
