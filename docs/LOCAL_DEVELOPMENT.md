@@ -74,7 +74,7 @@ Before holding inventory, a matching tent search lets the customer replace the t
 
 The cart makes the total and applicable deadline the accessible name of the result and describes the operation state separately. Keyboard users can Tab from a result to the next available action. A delayed response leaves focus on a field selected while waiting. The cart tests cover these behaviors on desktop and mobile-width Chromium. Screen readers and physical devices require separate checks.
 
-The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations, cancellation and test checkout sessions, and GET requests for the customer's reservations and their details, either before checkout or with the full history. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
+The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations, hold cancellation, test checkout sessions and the preview, application and receipt of a confirmed booking's cancellation, and GET requests for the customer's reservations and their details, either before checkout or with the full history. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
 
 If a response is lost, reload the same tab and retry explicitly. An uncertain hold uses its original idempotency key even past the quote deadline. Reloading performs no mutation. Restored data reflects the last known result. Closing the tab, clearing its storage or losing the session can prevent recovery and does not cancel a server-side hold. Use the customer reservations page to look up created reservations. Checkout starts only from a reservation detail. The cart cannot report the payment outcome.
 
@@ -87,13 +87,29 @@ Open `/reservations` and enter the public facility ID or follow the link from th
 - 「決済前の予約」 is the default and uses [the pre-checkout API](https://github.com/sauna-studio/sauna-api/pull/116). A reservation is absent once a checkout attempt exists, regardless of payment outcome. This list cannot be used to infer a payment outcome. It does not carry the API's review flag. The API checks the allocation again before a cancellation or checkout.
 - 「決済後も含むすべて」 uses [the history API](https://github.com/sauna-studio/sauna-api/pull/240). It separates the booking, payment and refund, marks records that staff must check, and offers only the operations in the reply. The proxy and browser reject a reply for the other range and combinations that the API does not report.
 
-The default API executable has no history connection and returns 503. The page then says that the history is unavailable. It never shows the narrower list instead. Browser tests cover the history with synthetic replies. Cancelling a confirmed booking is not available on this page. Until the first visit starts, the page asks the customer to contact the facility instead.
+The default API executable has no history connection and returns 503. The page then says that the history is unavailable. It never shows the narrower list instead. Browser tests cover the history with synthetic replies. When the API offers no cancellation for a confirmed booking, the page asks the customer to contact the facility until the first visit starts.
 
 To check the history against the real API, start it with [a dedicated history connection](https://github.com/sauna-studio/sauna-api/blob/main/docs/LOCAL_DEVELOPMENT.md#予約履歴の専用接続) to a disposable database. Passkey sign-in is not available with that database. Only its synthetic sessions work.
 
-Details show the saved item order, product names, times in Japan, billing quantities and integer amounts. Cancel only from a pending, unexpired detail after explicit confirmation. A cancelled or expired record is read-only. Expiry alone does not prove stock release. A lost cancellation response requires another lookup. The page never automatically repeats a cancellation.
+Details show the saved item order, product names, times in Japan, billing quantities and integer amounts. A hold can be cancelled only from a pending, unexpired detail after explicit confirmation. [Confirmed bookings](#cancelling-a-confirmed-booking) follow separate steps. A cancelled or expired record is read-only. Expiry alone does not prove stock release. A lost cancellation response requires another lookup. The page never automatically repeats a cancellation.
 
-The page keeps all reservation data in memory. Switching away, login changes, invalid sessions, failed reads and facility edits discard the list, details and confirmation. An already open cart in another tab may reflect an earlier operation. Look up the latest state before acting. No reservation history data is saved to the address bar, localStorage or sessionStorage.
+The page keeps all reservation data in memory. Switching away, login changes, invalid sessions, failed reads and facility edits discard the list, details and confirmation. An already open cart in another tab may reflect an earlier operation. Look up the latest state before acting. No reservation history data is saved to the address bar, localStorage or sessionStorage. An unresolved cancellation is the only exception, as described below.
+
+## Cancelling a confirmed booking
+
+The page follows [ADR-0051](https://github.com/sauna-studio/sauna-docs/blob/main/docs/adr/0051-customer-cancellation-http.md) and appears only when the history contains `preview_cancellation`.
+
+1. The customer asks for the fee and the planned refund. This reserves nothing. The offer must match the booking's currency, total and first visit.
+2. The customer applies on those terms. The page creates one random UUID v4 and saves it with the facility, booking and amounts before sending. Without storage it does not apply. The API checks the amounts again and answers 409 if they changed. The page never adopts new amounts by itself.
+3. Acceptance is not a completed refund. The page points to the history for the state of the refund.
+
+If the reply is lost or the customer leaves, the next look at that booking shows the unresolved application. The customer looks it up with the original ID. A missing receipt does not prove a failure. Only then can the customer send the same application again, with the same ID and terms.
+
+The unresolved record is encrypted in the current tab with a key derived from the session's CSRF token, like the cart. Another login cannot read it. It is removed after a receipt, once the history shows the booking as cancelled, and on sign-out. After a 409 the page checks the session and looks for a receipt before it removes the record.
+
+The same customer cannot recover the record after signing in again. The history then shows whether the booking was cancelled. A new application cannot cause a second cancellation because the API accepts one per booking.
+
+The default API executable accepts no cancellations, even with a history connection. Browser tests use synthetic replies.
 
 ## Test checkout
 

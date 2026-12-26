@@ -1,5 +1,10 @@
 import { z } from 'zod';
 import {
+	cancellationPreviewRequestSchema,
+	cancellationPreviewSchema,
+	cancellationReceiptRequestSchema,
+	cancellationReceiptSchema,
+	cancellationRequestSchema,
 	checkoutRequestSchema,
 	checkoutSchema,
 	holdSchema,
@@ -27,6 +32,11 @@ const operations = {
 	'cart-quotes': { input: quoteRequestSchema, output: quoteSchema },
 	'inventory-holds': { input: z.strictObject({ quoteID: guid }), output: holdSchema },
 	reservations: { input: z.strictObject({ holdID: guid }), output: reservationSchema }
+};
+const cancellations = {
+	preview: { input: cancellationPreviewRequestSchema, output: cancellationPreviewSchema },
+	request: { input: cancellationRequestSchema, output: cancellationReceiptSchema },
+	receipt: { input: cancellationReceiptRequestSchema, output: cancellationReceiptSchema }
 };
 const pageQuery = z.strictObject({
 	scope: z.enum(['before_checkout', 'history']),
@@ -103,6 +113,13 @@ function route(method: string, url: URL, path: string) {
 			resource === 'checkout-sessions')
 	)
 		return { facilityID, resource, operation: operations[resource] };
+	if (resource === 'reservation-cancellations') {
+		if (parts.length === 3)
+			return { facilityID, resource: 'cancellation-request', operation: cancellations.request };
+		if (parts.length === 4 && (id === 'preview' || id === 'receipt'))
+			return { facilityID, resource: 'cancellation-' + id, operation: cancellations[id] };
+		return null;
+	}
 	if (
 		parts.length === 5 &&
 		resource === 'inventory-holds' &&
@@ -168,6 +185,9 @@ export async function proxyBooking(
 	if (target.resource === 'inventory-holds') {
 		if (!key || !guid.safeParse(key).success) return failure(400);
 		headers.set('Idempotency-Key', key);
+	} else if (target.resource === 'cancellation-request') {
+		if (!key || !z.uuidv4().safeParse(key).success) return failure(400);
+		headers.set('Idempotency-Key', key);
 	} else if (key !== null) return failure(400);
 
 	const declared = input.get('Content-Length');
@@ -186,12 +206,15 @@ export async function proxyBooking(
 		return failure(signal.aborted ? 503 : 413);
 	}
 	let checkoutID: string | undefined;
+	let confirmed: z.infer<typeof cancellationRequestSchema> | undefined;
 	if (target.operation?.input) {
 		if (!jsonType(input)) return failure(400);
 		try {
 			const parsed = target.operation.input.safeParse(decode(body));
 			if (!parsed.success) return failure(400);
 			if ('reservationID' in parsed.data) checkoutID = parsed.data.reservationID;
+			if (target.resource === 'cancellation-request')
+				confirmed = cancellationRequestSchema.parse(parsed.data);
 		} catch {
 			return failure(400);
 		}
@@ -229,6 +252,16 @@ export async function proxyBooking(
 				(upstream.headers.get('Cache-Control')?.toLowerCase() !== 'no-store' ||
 					result.data.reservationID.toLowerCase() !== checkoutID?.toLowerCase() ||
 					Date.parse(result.data.expiresAt) <= Date.now())) ||
+			('feeMinor' in result.data &&
+				upstream.headers.get('Cache-Control')?.toLowerCase() !== 'no-store') ||
+			// A receipt for other terms must not look like consent to them.
+			(confirmed &&
+				!(
+					'feeMinor' in result.data &&
+					result.data.currency === confirmed.currency &&
+					result.data.feeMinor === confirmed.feeMinor &&
+					result.data.refundMinor === confirmed.refundMinor
+				)) ||
 			('facilityID' in result.data &&
 				result.data.facilityID.toLowerCase() !== target.facilityID.toLowerCase())
 		)

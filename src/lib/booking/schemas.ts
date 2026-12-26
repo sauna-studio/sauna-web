@@ -256,3 +256,42 @@ export const reservationHistoryDetailSchema = z
 	.refine(({ reservation, items }) =>
 		matchesTotal(items, reservation.totalMinor)
 	) satisfies z.ZodType<Schemas['ReservationHistoryDetail']>;
+
+const requestID = z.uuidv4();
+const cancellationTerms = { currency, feeMinor: amount, refundMinor: amount };
+// The whole booking is either refunded or kept. Zero or mixed amounts would
+// mean a policy that this page cannot explain.
+const wholeAmount = (terms: { feeMinor: string; refundMinor: string }) =>
+	(terms.feeMinor === '0') !== (terms.refundMinor === '0');
+
+export const cancellationPreviewRequestSchema = z.strictObject({
+	reservationID: z.guid()
+}) satisfies z.ZodType<Schemas['CancellationPreviewRequest']>;
+
+export const cancellationRequestSchema = z
+	.strictObject({ reservationID: z.guid(), ...cancellationTerms })
+	.refine(wholeAmount) satisfies z.ZodType<Schemas['CancellationRequest']>;
+
+export const cancellationReceiptRequestSchema = z.strictObject({
+	reservationID: z.guid(),
+	requestID
+}) satisfies z.ZodType<Schemas['CancellationReceiptRequest']>;
+
+export const cancellationPreviewSchema = z
+	.strictObject({
+		...cancellationTerms,
+		customerRule: z.enum(['before_start', 'at_least_24_hours_before']),
+		firstUseAt: minute
+	})
+	.refine(
+		(offer) =>
+			wholeAmount(offer) && (offer.customerRule !== 'before_start' || offer.feeMinor === '0')
+	) satisfies z.ZodType<Schemas['CancellationPreview']>;
+
+export const cancellationReceiptSchema = z
+	.strictObject({ ...cancellationTerms, acceptedAt: z.iso.datetime({ precision: 6 }) })
+	.refine(wholeAmount) satisfies z.ZodType<Schemas['CancellationReceipt']>;
+
+export const pendingCancellationSchema = z
+	.strictObject({ facilityID: z.guid(), reservationID: z.guid(), requestID, ...cancellationTerms })
+	.refine(wholeAmount);

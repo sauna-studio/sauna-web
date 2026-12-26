@@ -50,6 +50,10 @@
 		// Changing the range cancels the request. Keep focus on the selected range.
 		if (scope !== history.scope) return;
 		if (action.type === 'cancel' && document.activeElement !== document.body) return;
+		if (history.offer) {
+			document.getElementById('decline-cancellation')?.focus();
+			return;
+		}
 		if (!document.hidden) document.getElementById(history.notice ? 'notice' : 'results')?.focus();
 	}
 	async function setConfirmation(target: Summary | null) {
@@ -58,10 +62,15 @@
 		if (!document.hidden)
 			document.getElementById(target ? 'keep-booking' : 'cancel-booking')?.focus();
 	}
+	async function decline() {
+		history.offer = null;
+		await tick();
+		if (!document.hidden) document.getElementById('preview-cancellation')?.focus();
+	}
+	const refundDeadline = (firstUseAt: string) =>
+		new Date(Date.parse(firstUseAt) - 86_400_000).toISOString();
 	async function back() {
-		history.detail = null;
-		history.confirming = null;
-		history.notice = '';
+		history.closeDetail();
 		await tick();
 		document.getElementById('results')?.focus();
 	}
@@ -117,7 +126,7 @@
 					placeholder="施設から案内されたID"
 					value={history.facility}
 					oninput={(event) => {
-						history.reset();
+						history.interrupt();
 						history.facility = event.currentTarget.value;
 					}}
 					maxlength="64"
@@ -140,7 +149,7 @@
 								{value}
 								checked={history.scope === value}
 								onchange={() => {
-									history.reset(
+									history.interrupt(
 										history.page || history.busy
 											? '表示する範囲を変更しました。「予約を表示」を押してください。'
 											: ''
@@ -243,7 +252,108 @@
 									<strong>施設での確認が必要です。</strong><br />
 									もう一度支払ったり予約し直したりする前に、予約IDを添えて施設にご連絡ください。
 								</p>
-							{:else if selected.status === 'confirmed' && detail.items.every((line) => history.now < Date.parse(line.startsAt))}
+							{/if}
+							{#if history.pending}
+								{@const pending = history.pending}
+								<div class="mt-3 rounded-xl bg-secondary p-4">
+									<p><strong>取消の申請結果が未確認です。</strong></p>
+									<p>
+										取消料 {money(pending.feeMinor, pending.currency)}、返金予定額 {money(
+											pending.refundMinor,
+											pending.currency
+										)}で申請しました。受け付けられている場合があります。
+									</p>
+									<Button
+										class="mt-3 min-h-12 w-full"
+										disabled={history.busy}
+										onclick={() => show({ type: 'lookup', pending })}
+									>
+										申請結果を確認
+									</Button>
+									{#if history.resendable}
+										<Button
+											class="mt-3 min-h-12 w-full"
+											variant="outline"
+											disabled={history.busy}
+											onclick={() => show({ type: 'resend', pending })}
+										>
+											同じ内容で申請し直す
+										</Button>
+									{/if}
+								</div>
+							{:else if history.offer}
+								{@const offer = history.offer}
+								<div
+									class="mt-3 rounded-xl border p-4"
+									role="group"
+									aria-labelledby="cancellation-title"
+								>
+									<h3 id="cancellation-title" class="font-semibold">予約全体の取消内容</h3>
+									<dl
+										id="cancellation-amounts"
+										class="mt-3 grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 tabular-nums"
+									>
+										<dt>取消料</dt>
+										<dd class="min-w-0 text-right font-semibold wrap-anywhere">
+											{money(offer.feeMinor, offer.currency)}
+										</dd>
+										<dt>返金予定額</dt>
+										<dd class="min-w-0 text-right font-semibold wrap-anywhere">
+											{money(offer.refundMinor, offer.currency)}
+										</dd>
+									</dl>
+									<p id="cancellation-terms" class="mt-3">
+										{#if offer.refundMinor === '0'}
+											最初の利用開始まで24時間を切っているため、返金はありません。申請できるのは、利用開始（{displayTime(
+												offer.firstUseAt
+											)}、日本時間）の前までです。
+										{:else if offer.customerRule === 'at_least_24_hours_before'}
+											最初の利用開始の24時間前（{displayTime(
+												refundDeadline(offer.firstUseAt)
+											)}、日本時間）までに受け付けた場合は、全額を返金します。
+										{:else}
+											最初の利用開始（{displayTime(
+												offer.firstUseAt
+											)}、日本時間）より前に受け付けた場合は、全額を返金します。
+										{/if}
+										金額は申請時に確認し直します。変わった場合は受け付けません。取り消した予約は元に戻せません。
+									</p>
+									<div class="mt-3 grid grid-cols-2 gap-3">
+										<Button
+											class="min-h-12"
+											variant="outline"
+											disabled={history.busy}
+											id="decline-cancellation"
+											aria-describedby="cancellation-amounts cancellation-terms"
+											onclick={decline}
+										>
+											戻る
+										</Button>
+										<Button
+											class="min-h-12"
+											disabled={history.busy}
+											aria-describedby="cancellation-amounts cancellation-terms"
+											onclick={() => show({ type: 'apply', offer })}
+										>
+											取消を申請
+										</Button>
+									</div>
+								</div>
+							{:else if selected.actions.includes('preview_cancellation') && history.unused}
+								<p id="cancellation-info" class="mt-3 text-muted-foreground">
+									予約全体を取り消せます。先に取消料と返金予定額を確認します。確認だけでは取り消されません。
+								</p>
+								<Button
+									class="mt-3 min-h-12 w-full"
+									variant="outline"
+									disabled={history.busy}
+									id="preview-cancellation"
+									aria-describedby="cancellation-info"
+									onclick={() => show({ type: 'preview', selected: selected! })}
+								>
+									取消料を確認
+								</Button>
+							{:else if selected.status === 'confirmed' && !selected.needsReview && history.unused}
 								<p class="mt-3 text-muted-foreground">
 									確定した予約の取消は、この画面では受け付けていません。施設にご連絡ください。
 								</p>
@@ -286,7 +396,7 @@
 										<p id="checkout-info" class="mt-3 text-muted-foreground">
 											{resumes
 												? '始めた決済の画面をもう一度開きます。'
-												: '決済を始めると「決済前の予約」には表示されなくなり、この画面からは取り消せません。その後は「決済後も含むすべて」で状況を確認してください。表示できない場合は施設にご確認ください。'}
+												: '決済を始めると「決済前の予約」には表示されなくなり、仮押さえの取消はできなくなります。その後は「決済後も含むすべて」で状況を確認してください。表示できない場合は施設にご確認ください。'}
 										</p>
 										<Button
 											class="mt-3 min-h-12 w-full"
