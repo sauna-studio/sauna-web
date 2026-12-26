@@ -82,7 +82,10 @@ paths:
       summary: beginPasskeyRegistration
       description: Local-only origin policy. Registration does not issue a session. Session issuance requires a
         valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie.
-        Flow cookies bind ceremonies.
+        Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share
+        a per-profile limit of 240 requests in a 60-second window across servers using the same
+        database. Failed attempts count. Local limits still apply. A full window returns 429 and
+        an unavailable shared check returns 503.
       parameters:
       - name: Origin
         in: header
@@ -155,7 +158,10 @@ paths:
       summary: finishPasskeyRegistration
       description: Local-only origin policy. Registration does not issue a session. Session issuance requires a
         valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie.
-        Flow cookies bind ceremonies.
+        Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share
+        a per-profile limit of 240 requests in a 60-second window across servers using the same
+        database. Failed attempts count. Local limits still apply. A full window returns 429 and
+        an unavailable shared check returns 503.
       parameters:
       - name: Origin
         in: header
@@ -225,7 +231,10 @@ paths:
       summary: beginPasskeyAuthentication
       description: Local-only origin policy. Registration does not issue a session. Session issuance requires a
         valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie.
-        Flow cookies bind ceremonies.
+        Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share
+        a per-profile limit of 240 requests in a 60-second window across servers using the same
+        database. Failed attempts count. Local limits still apply. A full window returns 429 and
+        an unavailable shared check returns 503.
       parameters:
       - name: Origin
         in: header
@@ -298,7 +307,10 @@ paths:
       summary: finishPasskeyAuthentication
       description: Local-only origin policy. Registration does not issue a session. Session issuance requires a
         valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie.
-        Flow cookies bind ceremonies.
+        Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share
+        a per-profile limit of 240 requests in a 60-second window across servers using the same
+        database. Failed attempts count. Local limits still apply. A full window returns 429 and
+        an unavailable shared check returns 503.
       parameters:
       - name: Origin
         in: header
@@ -1379,15 +1391,21 @@ paths:
       tags: [Reservations]
       summary: List the customer's reservations in one facility
       description: >-
-        Only reservations with an owned hold, payment not started and no checkout
-        attempt are in scope. A deadline that has passed is displayed as expired
-        even before the release worker runs. Reading does not release inventory.
+        With scope=before_checkout, only reservations with an owned hold, payment
+        not started and no checkout attempt are in scope. A deadline that has passed
+        is displayed as expired even before the release worker runs.
+        With scope=history, reservations after checkout, confirmation, cancellation
+        or refund are also in scope, using a separate response shape. It needs the
+        facility's dedicated connection and returns 503 without one. It never falls
+        back to the narrower scope. Actions are guidance for this moment. Each
+        operation checks the customer, deadline, amounts and allocation again.
+        Reading does not release inventory, contact the payment provider or change a booking.
         Newest first by creation time and ID. Use nextBefore for the following page.
       security: [{CustomerSession: []}]
       parameters:
       - {name: facilityID, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: Origin, in: header, required: true, schema: {type: string, enum: ['http://localhost:5173']}}
-      - {name: scope, in: query, required: true, schema: {type: string, enum: [before_checkout]}}
+      - {name: scope, in: query, required: true, schema: {type: string, enum: [before_checkout, history]}}
       - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 20, default: 10}}
       - name: before
         in: query
@@ -1398,7 +1416,10 @@ paths:
           description: The requested snapshot for this customer.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ReservationPage'}
+              schema:
+                oneOf:
+                - {$ref: '#/components/schemas/ReservationPage'}
+                - {$ref: '#/components/schemas/ReservationHistoryPage'}
         '400': {$ref: '#/components/responses/LocalFacilityBadRequest'}
         '401': {$ref: '#/components/responses/LocalFacilityUnauthorized'}
         '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
@@ -1450,22 +1471,162 @@ paths:
       tags: [Reservations]
       summary: Read an owned reservation and its saved line items
       description: >-
-        Only reservations with an owned hold, payment not started and no checkout
-        attempt are in scope. A deadline that has passed is displayed as expired
-        even before the release worker runs. Reading does not release inventory.
+        With scope=before_checkout, only reservations with an owned hold, payment
+        not started and no checkout attempt are in scope. A deadline that has passed
+        is displayed as expired even before the release worker runs.
+        With scope=history, reservations after checkout, confirmation, cancellation
+        or refund are also in scope, using a separate response shape. It needs the
+        facility's dedicated connection and returns 503 without one. It never falls
+        back to the narrower scope. Actions are guidance for this moment. Each
+        operation checks the customer, deadline, amounts and allocation again.
+        Reading does not release inventory, contact the payment provider or change a booking.
         Saved names, periods, quantities and prices in the original order.
       security: [{CustomerSession: []}]
       parameters:
       - {name: facilityID, in: path, required: true, schema: {type: string, format: uuid}}
       - {name: Origin, in: header, required: true, schema: {type: string, enum: ['http://localhost:5173']}}
-      - {name: scope, in: query, required: true, schema: {type: string, enum: [before_checkout]}}
+      - {name: scope, in: query, required: true, schema: {type: string, enum: [before_checkout, history]}}
       - {name: reservationID, in: path, required: true, schema: {type: string, format: uuid}}
       responses:
         '200':
           description: The requested snapshot for this customer.
           content:
             application/json:
-              schema: {$ref: '#/components/schemas/ReservationDetail'}
+              schema:
+                oneOf:
+                - {$ref: '#/components/schemas/ReservationDetail'}
+                - {$ref: '#/components/schemas/ReservationHistoryDetail'}
+        '400': {$ref: '#/components/responses/LocalFacilityBadRequest'}
+        '401': {$ref: '#/components/responses/LocalFacilityUnauthorized'}
+        '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
+        '404': {$ref: '#/components/responses/LocalFacilityNotFound'}
+        '413': {$ref: '#/components/responses/LocalFacilityTooLarge'}
+        '429': {$ref: '#/components/responses/LocalFacilityRateLimited'}
+        '503': {$ref: '#/components/responses/LocalFacilityUnavailable'}
+  /facilities/{facilityID}/reservation-cancellations/preview:
+    post:
+      operationId: previewReservationCancellation
+      tags: [Reservations]
+      summary: Preview the cost of cancelling a whole confirmed booking
+      description: >-
+        No amount is reserved and no application is created. The earliest visit
+        includes zero-price lines. The 24-hour rule includes the exact boundary.
+        A manual decision, an existing cancellation, use already started or an
+        inconsistent booking can prevent a new preview.
+        Requires the customer's session and CSRF token. Do not log identifiers
+        or amounts. Reject query parameters and unknown or duplicate JSON keys.
+        The executable returns 503 without a configured cancellation connection.
+      security: [{CustomerSession: []}]
+      parameters:
+      - {name: facilityID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: Origin, in: header, required: true, schema: {type: string, enum: ['http://localhost:5173']}}
+      - {name: X-Sauna-CSRF, in: header, required: true, schema: {type: string, minLength: 43, maxLength: 43}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CancellationPreviewRequest'}
+      responses:
+        '200':
+          description: The amount under the original customer policy at the current decision time.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, pattern: '^no-store$'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CancellationPreview'}
+        '400': {$ref: '#/components/responses/LocalFacilityBadRequest'}
+        '401': {$ref: '#/components/responses/LocalFacilityUnauthorized'}
+        '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
+        '404': {$ref: '#/components/responses/LocalFacilityNotFound'}
+        '409':
+          description: A new cancellation amount is unavailable.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/InventoryHoldConflict'}
+        '413': {$ref: '#/components/responses/LocalFacilityTooLarge'}
+        '429': {$ref: '#/components/responses/LocalFacilityRateLimited'}
+        '503': {$ref: '#/components/responses/LocalFacilityUnavailable'}
+  /facilities/{facilityID}/reservation-cancellations:
+    post:
+      operationId: requestReservationCancellation
+      tags: [Reservations]
+      summary: Request a whole cancellation on the terms the customer confirmed
+      description: >-
+        Keep one random UUID v4 per application. The server recomputes the cost
+        after waiting for locks and requires the confirmed currency and both amounts
+        to match. An existing application with the same key and terms returns its
+        original receipt. After a lost reply look up the original key. Never
+        automatically submit another request, even with the same key.
+        Requires the customer's session and CSRF token. Do not log identifiers
+        or amounts. Reject query parameters and unknown or duplicate JSON keys.
+        The executable returns 503 without a configured cancellation connection.
+      security: [{CustomerSession: []}]
+      parameters:
+      - {name: facilityID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: Origin, in: header, required: true, schema: {type: string, enum: ['http://localhost:5173']}}
+      - {name: X-Sauna-CSRF, in: header, required: true, schema: {type: string, minLength: 43, maxLength: 43}}
+      - {name: Idempotency-Key, in: header, required: true, schema: {$ref: '#/components/schemas/CancellationRequestID'}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CancellationRequest'}
+      responses:
+        '200':
+          description: Original acceptance. The planned refund does not establish settlement or release.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, pattern: '^no-store$'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CancellationReceipt'}
+        '400': {$ref: '#/components/responses/LocalFacilityBadRequest'}
+        '401': {$ref: '#/components/responses/LocalFacilityUnauthorized'}
+        '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
+        '404': {$ref: '#/components/responses/LocalFacilityNotFound'}
+        '409':
+          description: No acceptance confirmed for this key and these terms.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/InventoryHoldConflict'}
+        '413': {$ref: '#/components/responses/LocalFacilityTooLarge'}
+        '429': {$ref: '#/components/responses/LocalFacilityRateLimited'}
+        '503': {$ref: '#/components/responses/LocalFacilityUnavailable'}
+  /facilities/{facilityID}/reservation-cancellations/receipt:
+    post:
+      operationId: getReservationCancellationReceipt
+      tags: [Reservations]
+      summary: Look up a previous cancellation acceptance without submitting again
+      description: >-
+        Use the original application key, including after the refund window has
+        passed or inventory has been released. No matching receipt does not prove
+        rollback. This operation cannot create or change a cancellation.
+        Requires the customer's session and CSRF token. Do not log identifiers
+        or amounts. Reject query parameters and unknown or duplicate JSON keys.
+        The executable returns 503 without a configured cancellation connection.
+      security: [{CustomerSession: []}]
+      parameters:
+      - {name: facilityID, in: path, required: true, schema: {type: string, format: uuid}}
+      - {name: Origin, in: header, required: true, schema: {type: string, enum: ['http://localhost:5173']}}
+      - {name: X-Sauna-CSRF, in: header, required: true, schema: {type: string, minLength: 43, maxLength: 43}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CancellationReceiptRequest'}
+      responses:
+        '200':
+          description: Original acceptance. The planned refund does not establish settlement or release.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, pattern: '^no-store$'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CancellationReceipt'}
         '400': {$ref: '#/components/responses/LocalFacilityBadRequest'}
         '401': {$ref: '#/components/responses/LocalFacilityUnauthorized'}
         '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
@@ -1510,13 +1671,54 @@ paths:
         '403': {$ref: '#/components/responses/LocalFacilityForbidden'}
         '404': {$ref: '#/components/responses/LocalFacilityNotFound'}
         '409':
-          description: Reservation or hold no longer eligible for checkout.
+          description: Reservation, hold or saved order terms not eligible for checkout. No new attempt is started.
           content:
             application/problem+json:
               schema: {$ref: '#/components/schemas/InventoryHoldConflict'}
         '413': {$ref: '#/components/responses/LocalFacilityTooLarge'}
         '429': {$ref: '#/components/responses/LocalFacilityRateLimited'}
         '503': {$ref: '#/components/responses/LocalFacilityUnavailable'}
+  /webhooks/stripe/checkout:
+    post:
+      operationId: receiveStripeCheckoutEvent
+      tags: [Checkout]
+      summary: Record a signed Stripe test Checkout event
+      description: >-
+        Accept one Stripe-Signature field and the original UTF-8 JSON bytes, up to
+        65536 bytes. Reject query parameters, encoded bodies and duplicate keys.
+        Verify the delivery timestamp within 300 seconds of receiving the body.
+        Only single-account test events for the configured API version are supported.
+        No browser session is used. An acknowledgement covers a committed receipt or a
+        matching redelivery. It cannot confirm a reservation or authorize a refund.
+        The executable returns 503 while the endpoint is unconfigured.
+      security: [{StripeSignature: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/StripeCheckoutEvent'}
+      responses:
+        '204':
+          description: Receipt committed or the same event already recorded.
+          headers:
+            Cache-Control:
+              required: true
+              schema: {type: string, pattern: '^no-store$'}
+        '400':
+          description: Malformed delivery, invalid signature or unsupported event.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/LocalFacilityProblem'}
+        '413':
+          description: The raw body exceeds the delivery size limit.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/LocalFacilityProblem'}
+        '503':
+          description: Receipt unavailable, including a session still being saved or an unresolved conflict.
+          content:
+            application/problem+json:
+              schema: {$ref: '#/components/schemas/ServiceUnavailableProblem'}
   /facilities/{facilityID}/inventory-holds/{holdID}/cancel:
     post:
       operationId: cancelInventoryHold
@@ -1597,6 +1799,44 @@ components:
                 title: Service Unavailable
                 status: 503
   schemas:
+    StripeCheckoutEvent:
+      type: object
+      description: >-
+        Test-mode snapshot of a Checkout Session. Both livemode values must be false.
+        Events scoped to a connected account or organization are unsupported.
+        A paid completion or asynchronous success requires a payment_intent ID.
+        Expiration and asynchronous failure require an unpaid session.
+      required: [id, object, type, api_version, livemode, data]
+      properties:
+        id: {type: string, maxLength: 255, pattern: '^evt_[A-Za-z0-9_-]+(?![\s\S])'}
+        object: {type: string, enum: [event]}
+        type:
+          type: string
+          enum: [checkout.session.completed, checkout.session.async_payment_succeeded, checkout.session.async_payment_failed, checkout.session.expired]
+        api_version: {type: string, enum: ['2026-12-16.endive']}
+        livemode: {type: boolean, enum: [false]}
+        data:
+          type: object
+          required: [object]
+          properties:
+            object:
+              type: object
+              required: [id, object, mode, status, payment_status, amount_total, currency, livemode]
+              properties:
+                id: {type: string, maxLength: 255, pattern: '^cs_test_[A-Za-z0-9_-]+(?![\s\S])'}
+                object: {type: string, enum: [checkout.session]}
+                mode: {type: string, enum: [payment]}
+                status: {type: string, enum: [complete, expired]}
+                payment_status: {type: string, enum: [paid, unpaid]}
+                amount_total:
+                  type: integer
+                  format: int64
+                  minimum: 1
+                  maximum: 9223372036854775807
+                  description: Positive minor units written as decimal digits without fraction or exponent.
+                currency: {type: string, pattern: '^[a-z]{3}(?![\s\S])'}
+                payment_intent: {type: [string, 'null'], maxLength: 255, pattern: '^pi_[A-Za-z0-9_-]+(?![\s\S])'}
+                livemode: {type: boolean, enum: [false]}
     CheckoutSessionRequest:
       type: object
       additionalProperties: false
@@ -1613,6 +1853,63 @@ components:
           type: string
           pattern: '^https://checkout\.stripe\.com/\S+(?![\s\S])'
         expiresAt: {$ref: '#/components/schemas/InventoryHoldTimestamp'}
+    CancellationRequestID:
+      type: string
+      format: uuid
+      description: Random UUID v4 identifying one cancellation application across facilities.
+      minLength: 36
+      maxLength: 36
+      pattern: '^[a-fA-F0-9]{8}-[a-fA-F0-9]{4}-4[a-fA-F0-9]{3}-[89aAbB][a-fA-F0-9]{3}-[a-fA-F0-9]{12}$'
+    CancellationPreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [reservationID]
+      properties:
+        reservationID: {type: string, format: uuid}
+    CancellationRequest:
+      type: object
+      additionalProperties: false
+      description: Confirmed costs in minor units. Exactly one of feeMinor and refundMinor must be positive.
+      required: [reservationID, currency, feeMinor, refundMinor]
+      properties:
+        reservationID: {type: string, format: uuid}
+        currency: {type: string, minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}$'}
+        feeMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+        refundMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+    CancellationReceiptRequest:
+      type: object
+      additionalProperties: false
+      required: [reservationID, requestID]
+      properties:
+        reservationID: {type: string, format: uuid}
+        requestID: {$ref: '#/components/schemas/CancellationRequestID'}
+    CancellationPreview:
+      type: object
+      additionalProperties: false
+      required: [currency, feeMinor, refundMinor, customerRule, firstUseAt]
+      properties:
+        currency: {type: string, minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}$'}
+        feeMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+        refundMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+        customerRule:
+          type: string
+          description: Full refund before the start or at least 86400 seconds before it, respectively.
+          enum: [before_start, at_least_24_hours_before]
+        firstUseAt: {$ref: '#/components/schemas/AvailabilityMinute'}
+    CancellationReceipt:
+      type: object
+      additionalProperties: false
+      required: [currency, feeMinor, refundMinor, acceptedAt]
+      properties:
+        currency: {type: string, minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}$'}
+        feeMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+        refundMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+        acceptedAt:
+          type: string
+          description: UTC time of acceptance with six fractional digits. This is not a refund timestamp.
+          minLength: 27
+          maxLength: 27
+          pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])T([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9][.][0-9]{6}Z$'
     ReservationPage:
       type: object
       additionalProperties: false
@@ -1643,6 +1940,70 @@ components:
       required: [reservation, items]
       properties:
         reservation: {$ref: '#/components/schemas/ReservationSummary'}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items: {$ref: '#/components/schemas/ReservationLine'}
+    ReservationHistoryPage:
+      type: object
+      additionalProperties: false
+      required: [scope, reservations]
+      properties:
+        scope: {$ref: '#/components/schemas/ReservationHistoryScope'}
+        reservations:
+          type: array
+          maxItems: 20
+          items: {$ref: '#/components/schemas/ReservationHistoryEntry'}
+        nextBefore: {type: string, format: uuid}
+    ReservationHistoryScope:
+      type: string
+      description: Distinguishes even an empty history page from a page of reservations before checkout.
+      enum: [history]
+    ReservationHistoryEntry:
+      type: object
+      additionalProperties: false
+      required: [reservationID, facilityID, holdID, status, paymentStatus, refundStatus, needsReview, actions,
+                 createdAt, expiresAt, currency, totalMinor]
+      properties:
+        reservationID: {type: string, format: uuid}
+        facilityID: {type: string, format: uuid}
+        holdID: {type: string, format: uuid}
+        status:
+          type: string
+          description: >-
+            processing means checkout or a refund is still being verified.
+            awaiting_confirmation means payment arrived but the booking is not confirmed.
+            under_review means the saved records do not support a more specific state.
+          enum: [pending_payment, processing, awaiting_confirmation, confirmed, expired, cancelled, under_review]
+        paymentStatus: {type: string, enum: [not_started, checkout_started, processing, paid, expired, unknown]}
+        refundStatus:
+          type: string
+          description: A cancelled booking stays pending until the matching refund is verified.
+          enum: [none, not_required, pending, succeeded, failed]
+        needsReview:
+          type: boolean
+          description: Staff must check the records. A verified refund can still be shown as succeeded.
+        actions:
+          type: array
+          description: >-
+            Operations available at the time of reading. Checkout is offered only with a
+            configured gateway that accepts the saved amount, currency and deadline.
+            Empty when needsReview is true.
+          maxItems: 2
+          uniqueItems: true
+          items: {type: string, enum: [start_checkout, resume_checkout, cancel_hold, preview_cancellation]}
+        createdAt: {$ref: '#/components/schemas/InventoryHoldTimestamp'}
+        expiresAt: {$ref: '#/components/schemas/InventoryHoldTimestamp'}
+        currency: {type: string, minLength: 3, maxLength: 3, pattern: '^[A-Z]{3}$'}
+        totalMinor: {$ref: '#/components/schemas/CartAmountMinor'}
+    ReservationHistoryDetail:
+      type: object
+      additionalProperties: false
+      required: [scope, reservation, items]
+      properties:
+        scope: {$ref: '#/components/schemas/ReservationHistoryScope'}
+        reservation: {$ref: '#/components/schemas/ReservationHistoryEntry'}
         items:
           type: array
           minItems: 1
@@ -2031,6 +2392,11 @@ components:
           items:
             $ref: '#/components/schemas/ManagedPasskey'
   securitySchemes:
+    StripeSignature:
+      type: apiKey
+      in: header
+      name: Stripe-Signature
+      description: Single signed delivery header with one timestamp and at least one matching v1 signature. Maximum 8192 bytes.
     CustomerSession:
       type: apiKey
       in: cookie

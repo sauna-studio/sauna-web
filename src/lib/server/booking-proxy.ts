@@ -6,6 +6,8 @@ import {
 	quoteRequestSchema,
 	quoteSchema,
 	reservationDetailSchema,
+	reservationHistoryDetailSchema,
+	reservationHistoryPageSchema,
 	reservationPageSchema,
 	reservationSchema
 } from '#lib/booking/schemas.js';
@@ -27,7 +29,7 @@ const operations = {
 	reservations: { input: z.strictObject({ holdID: guid }), output: reservationSchema }
 };
 const pageQuery = z.strictObject({
-	scope: z.literal('before_checkout'),
+	scope: z.enum(['before_checkout', 'history']),
 	limit: z
 		.string()
 		.regex(/^(?:[1-9]|1[0-9]|20)$/)
@@ -42,17 +44,17 @@ function failure(status: number) {
 	);
 }
 
+type Row = { facilityID: string; reservationID: string };
 function reservationRead(url: URL, facilityID: string, reservationID?: string) {
 	if (reservationID) {
-		if (url.search !== '?scope=before_checkout') return null;
-		return {
-			input: null,
-			output: reservationDetailSchema.refine(
-				({ reservation }) =>
-					reservation.facilityID.toLowerCase() === facilityID.toLowerCase() &&
-					reservation.reservationID.toLowerCase() === reservationID.toLowerCase()
-			)
-		};
+		const requested = ({ reservation }: { reservation: Row }) =>
+			reservation.facilityID.toLowerCase() === facilityID.toLowerCase() &&
+			reservation.reservationID.toLowerCase() === reservationID.toLowerCase();
+		if (url.search === '?scope=before_checkout')
+			return { input: null, output: reservationDetailSchema.refine(requested) };
+		if (url.search === '?scope=history')
+			return { input: null, output: reservationHistoryDetailSchema.refine(requested) };
+		return null;
 	}
 	if (url.search.length > 128) return null;
 	const params = url.searchParams;
@@ -63,18 +65,20 @@ function reservationRead(url: URL, facilityID: string, reservationID?: string) {
 	if (!query.success) return null;
 	const limit = Number(query.data.limit ?? 10);
 	const before = query.data.before?.toLowerCase();
+	const requested = ({ reservations, nextBefore }: { reservations: Row[]; nextBefore?: string }) =>
+		reservations.length <= limit &&
+		(!nextBefore || reservations.length === limit) &&
+		reservations.every(
+			(row) =>
+				row.facilityID.toLowerCase() === facilityID.toLowerCase() &&
+				row.reservationID.toLowerCase() !== before
+		);
 	return {
 		input: null,
-		output: reservationPageSchema.refine(
-			({ reservations, nextBefore }) =>
-				reservations.length <= limit &&
-				(!nextBefore || reservations.length === limit) &&
-				reservations.every(
-					(row) =>
-						row.facilityID.toLowerCase() === facilityID.toLowerCase() &&
-						row.reservationID.toLowerCase() !== before
-				)
-		)
+		output:
+			query.data.scope === 'history'
+				? reservationHistoryPageSchema.refine(requested)
+				: reservationPageSchema.refine(requested)
 	};
 }
 

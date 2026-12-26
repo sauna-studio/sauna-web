@@ -15,7 +15,9 @@ import {
 	holdSchema,
 	reservationSchema,
 	reservationPageSchema,
-	reservationDetailSchema
+	reservationDetailSchema,
+	reservationHistoryPageSchema,
+	reservationHistoryDetailSchema
 } from './schemas.js';
 
 export class BookingFailure extends Error {
@@ -23,7 +25,35 @@ export class BookingFailure extends Error {
 		super('Booking request failed');
 	}
 }
-export type Summary = components['schemas']['ReservationSummary'];
+type Schemas = components['schemas'];
+export type Scope = 'before_checkout' | 'history';
+export type Summary = Schemas['ReservationHistoryEntry'];
+export type Page = Pick<Schemas['ReservationHistoryPage'], 'reservations' | 'nextBefore'>;
+export type Detail = Pick<Schemas['ReservationHistoryDetail'], 'reservation' | 'items'>;
+
+// The earlier scope has no actions of its own. Every pending booking in it
+// has no checkout attempt, so these are the operations that the page offers.
+function beforeCheckout(value: Schemas['ReservationSummary']): Summary {
+	const actions: Summary['actions'] =
+		value.status !== 'pending_payment'
+			? []
+			: value.totalMinor === '0'
+				? ['cancel_hold']
+				: ['start_checkout', 'cancel_hold'];
+	return { ...value, refundStatus: 'none', needsReview: false, actions };
+}
+
+// A reply that arrives late must not reopen a booking that was already closed.
+function regresses(from: Summary, to: Summary) {
+	if (to.status === 'under_review' || from.status === 'under_review') return false;
+	return (
+		(to.status === 'pending_payment' && from.status !== 'pending_payment') ||
+		(to.paymentStatus === 'not_started' && from.paymentStatus === 'checkout_started') ||
+		(from.status === 'cancelled' && to.status !== 'cancelled')
+	);
+}
+export const canCheckout = ({ actions }: Summary) =>
+	actions.includes('start_checkout') || actions.includes('resume_checkout');
 const origin = 'http://localhost:5173' as const;
 function verify(response: Response, status = 200) {
 	if (response.status !== status) throw new BookingFailure(response.status);
@@ -79,16 +109,19 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 			)
 				throw new BookingFailure(503);
 		},
-		async list(before?: string) {
+		async list(scope: Scope, before?: string): Promise<Page> {
 			const { response, data } = await api.GET('/facilities/{facilityID}/reservations', {
 				params: {
 					path,
 					header: { Origin: origin },
-					query: { scope: 'before_checkout', limit: 10, before }
+					query: { scope, limit: 10, before }
 				}
 			});
 			verify(response);
-			const page = reservationPageSchema.parse(data);
+			const page =
+				scope === 'history'
+					? reservationHistoryPageSchema.parse(data)
+					: reservationPageSchema.parse(data);
 			if (
 				page.reservations.some(
 					(item) =>
@@ -96,9 +129,12 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 				)
 			)
 				throw new BookingFailure(503);
-			return page;
+			return {
+				reservations: 'scope' in page ? page.reservations : page.reservations.map(beforeCheckout),
+				nextBefore: page.nextBefore
+			};
 		},
-		async detail(selected: Summary) {
+		async detail(scope: Scope, selected: Summary): Promise<Detail> {
 			if (!sameID(selected.facilityID, facilityID)) throw new BookingFailure(400);
 			const { response, data } = await api.GET(
 				'/facilities/{facilityID}/reservations/{reservationID}',
@@ -106,13 +142,16 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 					params: {
 						path: { ...path, reservationID: selected.reservationID },
 						header: { Origin: origin },
-						query: { scope: 'before_checkout' }
+						query: { scope }
 					}
 				}
 			);
 			verify(response);
-			const detail = reservationDetailSchema.parse(data);
-			const record = detail.reservation;
+			const detail =
+				scope === 'history'
+					? reservationHistoryDetailSchema.parse(data)
+					: reservationDetailSchema.parse(data);
+			const record = 'scope' in detail ? detail.reservation : beforeCheckout(detail.reservation);
 			if (
 				!sameID(record.facilityID, facilityID) ||
 				!sameID(record.reservationID, selected.reservationID) ||
@@ -121,17 +160,15 @@ export function bookingClient(facilityID: string, csrf: string, signal: AbortSig
 				record.currency !== selected.currency ||
 				record.expiresAt !== selected.expiresAt ||
 				record.createdAt !== selected.createdAt ||
-				(selected.status === 'cancelled' && record.status !== 'cancelled') ||
-				(selected.status === 'expired' && record.status === 'pending_payment')
+				regresses(selected, record)
 			)
 				throw new BookingFailure(503);
-			return detail;
+			return { reservation: record, items: detail.items };
 		},
 		async checkout(selected: Summary) {
 			if (
 				!sameID(selected.facilityID, facilityID) ||
-				selected.status !== 'pending_payment' ||
-				selected.paymentStatus !== 'not_started' ||
+				!canCheckout(selected) ||
 				selected.totalMinor === '0' ||
 				Date.now() >= Date.parse(selected.expiresAt)
 			)

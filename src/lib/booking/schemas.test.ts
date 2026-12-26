@@ -5,6 +5,8 @@ import {
 	quoteSchema,
 	reservationSchema,
 	reservationDetailSchema,
+	reservationHistoryDetailSchema,
+	reservationHistoryPageSchema,
 	reservationPageSchema
 } from './schemas.js';
 
@@ -273,5 +275,127 @@ describe('before-checkout reservations', () => {
 			expect(
 				reservationDetailSchema.safeParse({ ...detail, items: [{ ...line, ...change }] }).success
 			).toBe(false);
+	});
+});
+
+describe('reservation history', () => {
+	const row = {
+		facilityID,
+		holdID,
+		reservationID: 'abcdefab-0000-4000-8000-000000000010',
+		status: 'confirmed',
+		paymentStatus: 'paid',
+		refundStatus: 'none',
+		needsReview: false,
+		actions: ['preview_cancellation'],
+		createdAt: issuedAt,
+		expiresAt,
+		currency: 'JPY',
+		totalMinor: item.totalMinor
+	};
+	const page = (change: object = {}) => ({
+		scope: 'history',
+		reservations: [{ ...row, ...change }]
+	});
+	const accepts = (change: object) => reservationHistoryPageSchema.safeParse(page(change)).success;
+
+	it('accepts each state that the API can report', () => {
+		for (const [status, paymentStatus, refundStatus, needsReview, actions] of [
+			['pending_payment', 'not_started', 'none', false, ['start_checkout', 'cancel_hold']],
+			['pending_payment', 'not_started', 'none', false, ['cancel_hold']],
+			['pending_payment', 'not_started', 'none', true, []],
+			['pending_payment', 'checkout_started', 'none', false, ['resume_checkout']],
+			['processing', 'processing', 'none', false, []],
+			['processing', 'processing', 'none', true, []],
+			['processing', 'paid', 'pending', false, []],
+			['processing', 'paid', 'pending', true, []],
+			['processing', 'paid', 'failed', true, []],
+			['awaiting_confirmation', 'paid', 'none', false, []],
+			['awaiting_confirmation', 'paid', 'none', true, []],
+			['confirmed', 'paid', 'none', false, []],
+			['confirmed', 'paid', 'none', false, ['preview_cancellation']],
+			['confirmed', 'paid', 'none', true, []],
+			['expired', 'not_started', 'none', false, []],
+			['expired', 'expired', 'none', false, []],
+			['expired', 'expired', 'none', true, []],
+			['expired', 'paid', 'succeeded', false, []],
+			['expired', 'paid', 'succeeded', true, []],
+			['cancelled', 'not_started', 'none', false, []],
+			['cancelled', 'paid', 'not_required', false, []],
+			['cancelled', 'paid', 'not_required', true, []],
+			['cancelled', 'paid', 'pending', false, []],
+			['cancelled', 'paid', 'pending', true, []],
+			['cancelled', 'paid', 'succeeded', false, []],
+			['cancelled', 'paid', 'succeeded', true, []],
+			['cancelled', 'paid', 'failed', true, []],
+			['under_review', 'unknown', 'none', true, []]
+		])
+			expect(accepts({ status, paymentStatus, refundStatus, needsReview, actions })).toBe(true);
+	});
+	it('rejects actions and reviews that contradict the state', () => {
+		for (const change of [
+			{ actions: ['start_checkout'] },
+			{ actions: ['cancel_hold'] },
+			{ needsReview: true },
+			{ actions: ['preview_cancellation', 'preview_cancellation'] },
+			{ status: 'awaiting_confirmation' },
+			{ status: 'under_review', paymentStatus: 'unknown', actions: [] },
+			{ status: 'under_review', needsReview: true, actions: [] },
+			{ paymentStatus: 'unknown', needsReview: true, actions: [] },
+			{ status: 'cancelled', refundStatus: 'failed', actions: [] },
+			{ paymentStatus: 'not_started', actions: [] },
+			{ refundStatus: 'succeeded', actions: [] },
+			{ status: 'expired', actions: [] },
+			{ status: 'cancelled', actions: [] },
+			{ status: 'processing', actions: [] },
+			{ status: 'awaiting_confirmation', paymentStatus: 'processing', actions: [] },
+			{ status: 'pending_payment', paymentStatus: 'checkout_started', actions: ['start_checkout'] },
+			{ status: 'pending_payment', paymentStatus: 'not_started', actions: ['resume_checkout'] },
+			{
+				status: 'pending_payment',
+				paymentStatus: 'not_started',
+				actions: ['start_checkout'],
+				totalMinor: '0'
+			},
+			{ status: 'processing', paymentStatus: 'processing', actions: ['resume_checkout'] }
+		])
+			expect(accepts(change)).toBe(false);
+	});
+	it('rejects unknown values, private fields and a missing scope', () => {
+		for (const change of [
+			{ status: 'draft' },
+			{ paymentStatus: 'refunded' },
+			{ refundStatus: 'unknown' },
+			{ actions: ['pay'] },
+			{ needsReview: 'false' },
+			{ createdAt: expiresAt },
+			{ sessionID: 'hidden' }
+		])
+			expect(accepts(change)).toBe(false);
+		expect(reservationHistoryPageSchema.safeParse({ reservations: [] }).success).toBe(false);
+		expect(reservationPageSchema.safeParse({ scope: 'history', reservations: [] }).success).toBe(
+			false
+		);
+		const twice = { scope: 'history', reservations: [row, { ...row, reservationID: quoteID }] };
+		expect(reservationHistoryPageSchema.safeParse(twice).success).toBe(false);
+	});
+	it('keeps a paid booking readable when the visit precedes the old hold deadline', () => {
+		const line = {
+			productID: visit.productID,
+			productName: '川辺のサウナ',
+			startsAt: issuedAt,
+			endsAt: visit.endsAt,
+			quantity: 2,
+			unitPriceMinor: item.unitPriceMinor,
+			totalMinor: item.totalMinor
+		};
+		const detail = { scope: 'history', reservation: row, items: [line] };
+		expect(reservationHistoryDetailSchema.parse(detail)).toEqual(detail);
+		for (const invalid of [
+			{ ...detail, reservation: { ...row, totalMinor: '1' } },
+			{ ...detail, items: [] },
+			{ reservation: row, items: [line] }
+		])
+			expect(reservationHistoryDetailSchema.safeParse(invalid).success).toBe(false);
 	});
 });

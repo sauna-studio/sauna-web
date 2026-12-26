@@ -269,7 +269,7 @@ test('lost replies survive reload and quote expiry without repeating a mutation 
 	await expect(result).toHaveAccessibleDescription(/まだ予約は確定していません/);
 	await expect(result).toBeFocused();
 	await page.keyboard.press(keys.forward);
-	await expect(cart.getByRole('link', { name: '決済前の予約を確認' })).toBeFocused();
+	await expect(cart.getByRole('link', { name: '予約を確認' })).toBeFocused();
 	expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
 		true
 	);

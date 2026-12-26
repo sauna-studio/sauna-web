@@ -1,17 +1,27 @@
 import { readSession, type AuthSession } from '#lib/auth/client.js';
-import type { components } from '#lib/api/schema.js';
-import { bookingClient, BookingFailure, type Summary } from './client.js';
+import {
+	bookingClient,
+	BookingFailure,
+	canCheckout,
+	type Detail,
+	type Page,
+	type Scope,
+	type Summary
+} from './client.js';
 import { sameID } from './cart.js';
 import { clearCart, readProgress } from './storage.js';
 import { z } from 'zod';
 
-type Page = components['schemas']['ReservationPage'];
-type Detail = components['schemas']['ReservationDetail'];
 type Action =
 	| { type: 'list'; before?: string }
 	| { type: 'detail'; selected: Summary }
 	| { type: 'checkout'; selected: Summary }
 	| { type: 'cancel'; selected: Summary };
+
+// A booking leaves the earlier scope as soon as checkout starts. Its absence
+// there must not look like a reason to book and pay again.
+const checkElsewhere =
+	'決済を始めた予約は「決済後も含むすべて」で確認できます。表示できない場合は、予約し直す前に施設にご確認ください。';
 
 export class Reservations {
 	page = $state.raw<Page | null>(null);
@@ -22,6 +32,7 @@ export class Reservations {
 	notice = $state('');
 	login = $state(false);
 	facility = $state('');
+	scope = $state<Scope>('before_checkout');
 	private owner: AuthSession | null = null;
 	private request = new AbortController();
 
@@ -104,9 +115,12 @@ export class Reservations {
 				? this.confirming !== action.selected
 				: this.confirming !== null) ||
 				this.detail?.reservation !== action.selected ||
-				action.selected.status !== 'pending_payment')
+				!(action.type === 'cancel'
+					? action.selected.actions.includes('cancel_hold')
+					: canCheckout(action.selected)))
 		)
 			return;
+		const scope = this.scope;
 		this.confirming = null;
 		this.busy = true;
 		this.notice = '';
@@ -122,12 +136,12 @@ export class Reservations {
 				AbortSignal.any([signal, AbortSignal.timeout(15000)])
 			);
 			if (action.type === 'list') {
-				const page = await api.list(action.before);
+				const page = await api.list(scope, action.before);
 				await this.authorize(signal);
 				this.page = page;
 				this.detail = null;
 			} else if (action.type === 'detail') {
-				const result = await api.detail(action.selected);
+				const result = await api.detail(scope, action.selected);
 				await this.authorize(signal);
 				this.detail = result;
 				if (this.page)
@@ -174,17 +188,24 @@ export class Reservations {
 			const status = error instanceof BookingFailure ? error.status : 0;
 			if (status === 401 || status === 403) this.lost();
 			else if (status === 404 || status === 409)
-				this.reset('この予約は表示できないか、状態が変わりました。先頭から再検索してください。');
+				this.reset(
+					'この予約は表示できないか、状態が変わりました。先頭から再検索してください。' +
+						(scope === 'before_checkout' ? checkElsewhere : '')
+				);
 			else if (status === 429)
 				this.reset('リクエストが集中しています。時間をおいて再検索してください。');
 			else if (action.type === 'checkout')
 				this.reset(
-					'決済画面を開けませんでした。支払い状況は未確認です。もう一度検索し、予約が見つからない場合は施設にご確認ください。'
+					'決済画面を開けませんでした。支払い状況は未確認です。もう一度検索してください。' +
+						checkElsewhere
 				);
+			else if (action.type === 'cancel')
+				this.reset('取消の結果を確認できません。再検索して予約の状態を確認してください。');
 			else
+				// Showing the narrower list here would look like the complete history.
 				this.reset(
-					action.type === 'cancel'
-						? '取消の結果を確認できません。再検索して予約の状態を確認してください。'
+					scope === 'history'
+						? '決済後も含む予約を取得できません。時間をおいて再検索するか、施設にご確認ください。決済前の予約は、表示する範囲を切り替えると確認できます。'
 						: '予約を取得できません。時間をおいて再検索してください。'
 				);
 		} finally {

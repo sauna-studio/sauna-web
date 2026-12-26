@@ -160,7 +160,7 @@
 							? resolve(`/reservations?facilityID=${data.facilityID}`)
 							: resolve('/reservations')}
 					>
-						決済前の予約を確認
+						予約を確認
 					</Button>
 				{/if}
 				{#if session && hasSelection}

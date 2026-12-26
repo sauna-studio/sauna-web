@@ -106,26 +106,38 @@ const reservationSummary = reservationSchema
 	Schemas['ReservationSummary']
 >;
 
+type Row = Pick<
+	Schemas['ReservationSummary'],
+	'reservationID' | 'holdID' | 'facilityID' | 'createdAt'
+>;
+function consistentPage({
+	reservations,
+	nextBefore
+}: {
+	reservations: Row[];
+	nextBefore?: string;
+}) {
+	const ids = reservations.map((row) => row.reservationID.toLowerCase());
+	const holds = reservations.map((row) => row.holdID.toLowerCase());
+	// Creation times are rounded to whole seconds on the wire. Only the API sees exact ties.
+	return (
+		new Set(ids).size === ids.length &&
+		new Set(holds).size === holds.length &&
+		(!nextBefore || nextBefore.toLowerCase() === ids.at(-1)) &&
+		reservations.every(
+			(row, i) =>
+				row.facilityID.toLowerCase() === reservations[0].facilityID.toLowerCase() &&
+				(i === 0 || row.createdAt <= reservations[i - 1].createdAt)
+		)
+	);
+}
+
 export const reservationPageSchema = z
 	.strictObject({
 		reservations: z.array(reservationSummary).max(20),
 		nextBefore: z.guid().optional()
 	})
-	.refine(({ reservations, nextBefore }) => {
-		const ids = reservations.map((row) => row.reservationID.toLowerCase());
-		const holds = reservations.map((row) => row.holdID.toLowerCase());
-		// Creation times are rounded to whole seconds on the wire. Only the API sees exact ties.
-		return (
-			new Set(ids).size === ids.length &&
-			new Set(holds).size === holds.length &&
-			(!nextBefore || nextBefore.toLowerCase() === ids.at(-1)) &&
-			reservations.every(
-				(row, i) =>
-					row.facilityID.toLowerCase() === reservations[0].facilityID.toLowerCase() &&
-					(i === 0 || row.createdAt <= reservations[i - 1].createdAt)
-			)
-		);
-	}) satisfies z.ZodType<Schemas['ReservationPage']>;
+	.refine(consistentPage) satisfies z.ZodType<Schemas['ReservationPage']>;
 
 const reservationLine = z
 	.strictObject({
@@ -143,6 +155,9 @@ const reservationLine = z
 			BigInt(line.unitPriceMinor) * BigInt(line.quantity) === BigInt(line.totalMinor)
 	) satisfies z.ZodType<Schemas['ReservationLine']>;
 
+const matchesTotal = (items: { totalMinor: string }[], total: string) =>
+	items.reduce((sum, item) => sum + BigInt(item.totalMinor), 0n) === BigInt(total);
+
 export const reservationDetailSchema = z
 	.strictObject({
 		reservation: reservationSummary,
@@ -151,6 +166,93 @@ export const reservationDetailSchema = z
 	.refine(
 		({ reservation, items }) =>
 			items.every((item) => reservation.expiresAt <= item.startsAt) &&
-			items.reduce((sum, item) => sum + BigInt(item.totalMinor), 0n) ===
-				BigInt(reservation.totalMinor)
+			matchesTotal(items, reservation.totalMinor)
 	) satisfies z.ZodType<Schemas['ReservationDetail']>;
+
+type Entry = Schemas['ReservationHistoryEntry'];
+// The booking, payment and refund are separate facts, but only these
+// combinations occur. Any other one would produce a misleading explanation.
+const historyStates: Record<
+	Entry['status'],
+	Partial<Record<Entry['paymentStatus'], Entry['refundStatus'][]>>
+> = {
+	pending_payment: { not_started: ['none'], checkout_started: ['none'] },
+	processing: { processing: ['none'], paid: ['pending', 'failed'] },
+	awaiting_confirmation: { paid: ['none'] },
+	confirmed: { paid: ['none'] },
+	expired: { not_started: ['none'], expired: ['none'], paid: ['succeeded'] },
+	cancelled: { not_started: ['none'], paid: ['not_required', 'pending', 'succeeded', 'failed'] },
+	under_review: { unknown: ['none'] }
+};
+
+const reservationHistoryEntry = z
+	.strictObject({
+		reservationID: z.guid(),
+		facilityID: z.guid(),
+		holdID: z.guid(),
+		status: z.enum([
+			'pending_payment',
+			'processing',
+			'awaiting_confirmation',
+			'confirmed',
+			'expired',
+			'cancelled',
+			'under_review'
+		]),
+		paymentStatus: z.enum([
+			'not_started',
+			'checkout_started',
+			'processing',
+			'paid',
+			'expired',
+			'unknown'
+		]),
+		refundStatus: z.enum(['none', 'not_required', 'pending', 'succeeded', 'failed']),
+		needsReview: z.boolean(),
+		actions: z
+			.array(z.enum(['start_checkout', 'resume_checkout', 'cancel_hold', 'preview_cancellation']))
+			.max(2),
+		createdAt: timestamp,
+		expiresAt: timestamp,
+		currency,
+		totalMinor: amount
+	})
+	.refine((entry) => {
+		const { status, paymentStatus, refundStatus, actions } = entry;
+		// An action that contradicts the state could invite a second payment.
+		const allowed = {
+			start_checkout:
+				status === 'pending_payment' && paymentStatus === 'not_started' && entry.totalMinor !== '0',
+			resume_checkout: status === 'pending_payment' && paymentStatus === 'checkout_started',
+			cancel_hold: status === 'pending_payment' && paymentStatus === 'not_started',
+			preview_cancellation: status === 'confirmed' && paymentStatus === 'paid'
+		};
+		return (
+			entry.createdAt < entry.expiresAt &&
+			!!historyStates[status][paymentStatus]?.includes(refundStatus) &&
+			(entry.needsReview || (status !== 'under_review' && refundStatus !== 'failed')) &&
+			(!entry.needsReview || !actions.length) &&
+			new Set(actions).size === actions.length &&
+			actions.every((action) => allowed[action])
+		);
+	}) satisfies z.ZodType<Schemas['ReservationHistoryEntry']>;
+
+export const reservationHistoryPageSchema = z
+	.strictObject({
+		scope: z.literal('history'),
+		reservations: z.array(reservationHistoryEntry).max(20),
+		nextBefore: z.guid().optional()
+	})
+	.refine(consistentPage) satisfies z.ZodType<Schemas['ReservationHistoryPage']>;
+
+export const reservationHistoryDetailSchema = z
+	.strictObject({
+		scope: z.literal('history'),
+		reservation: reservationHistoryEntry,
+		items: z.array(reservationLine).min(1).max(16)
+	})
+	// Do not compare the hold deadline with the visit here. A paid booking must
+	// stay readable even if that rule for new holds changes later.
+	.refine(({ reservation, items }) =>
+		matchesTotal(items, reservation.totalMinor)
+	) satisfies z.ZodType<Schemas['ReservationHistoryDetail']>;

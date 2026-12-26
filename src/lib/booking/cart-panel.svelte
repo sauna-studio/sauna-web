@@ -174,8 +174,8 @@
 				</p>
 				<p>
 					{booking.restored
-						? 'この記録は最新でない可能性があります。決済を始めた予約は一覧に表示されません。'
-						: 'まだ予約は確定していません。テスト決済に進むには、決済前の予約から明細を開いてください。'}
+						? 'この記録は最新でない可能性があります。決済を始めた予約は「決済前の予約」には表示されません。'
+						: 'まだ予約は確定していません。テスト決済に進むには、「予約を確認」から明細を開いてください。'}
 				</p>
 			{:else if stage === 'reserving'}
 				<p>予約作成の結果が未確認です。同じ仮押さえで再試行できます。</p>
@@ -199,7 +199,7 @@
 				class="mt-2 inline-flex min-h-11 items-center font-semibold underline underline-offset-4"
 				href={resolve(`/reservations?facilityID=${cart.facilityID}`)}
 			>
-				決済前の予約を確認
+				予約を確認
 			</a>
 		{/if}
 		<div class="mt-4 grid gap-3">

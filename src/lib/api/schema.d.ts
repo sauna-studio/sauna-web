@@ -55,7 +55,7 @@ export interface paths {
         put?: never;
         /**
          * beginPasskeyRegistration
-         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies.
+         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share a per-profile limit of 240 requests in a 60-second window across servers using the same database. Failed attempts count. Local limits still apply. A full window returns 429 and an unavailable shared check returns 503.
          */
         post: operations["beginPasskeyRegistration"];
         delete?: never;
@@ -75,7 +75,7 @@ export interface paths {
         put?: never;
         /**
          * finishPasskeyRegistration
-         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies.
+         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share a per-profile limit of 240 requests in a 60-second window across servers using the same database. Failed attempts count. Local limits still apply. A full window returns 429 and an unavailable shared check returns 503.
          */
         post: operations["finishPasskeyRegistration"];
         delete?: never;
@@ -95,7 +95,7 @@ export interface paths {
         put?: never;
         /**
          * beginPasskeyAuthentication
-         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies.
+         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share a per-profile limit of 240 requests in a 60-second window across servers using the same database. Failed attempts count. Local limits still apply. A full window returns 429 and an unavailable shared check returns 503.
          */
         post: operations["beginPasskeyAuthentication"];
         delete?: never;
@@ -115,7 +115,7 @@ export interface paths {
         put?: never;
         /**
          * finishPasskeyAuthentication
-         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies.
+         * @description Local-only origin policy. Registration does not issue a session. Session issuance requires a valid signed assertion with user verification. The exact Origin selects the customer/staff host cookie. Flow cookies bind ceremonies. With authentication enabled, registration and sign-in share a per-profile limit of 240 requests in a 60-second window across servers using the same database. Failed attempts count. Local limits still apply. A full window returns 429 and an unavailable shared check returns 503.
          */
         post: operations["finishPasskeyAuthentication"];
         delete?: never;
@@ -521,7 +521,7 @@ export interface paths {
         };
         /**
          * List the customer's reservations in one facility
-         * @description Only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. Reading does not release inventory. Newest first by creation time and ID. Use nextBefore for the following page.
+         * @description With scope=before_checkout, only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. With scope=history, reservations after checkout, confirmation, cancellation or refund are also in scope, using a separate response shape. It needs the facility's dedicated connection and returns 503 without one. It never falls back to the narrower scope. Actions are guidance for this moment. Each operation checks the customer, deadline, amounts and allocation again. Reading does not release inventory, contact the payment provider or change a booking. Newest first by creation time and ID. Use nextBefore for the following page.
          */
         get: operations["listCustomerReservations"];
         put?: never;
@@ -545,11 +545,71 @@ export interface paths {
         };
         /**
          * Read an owned reservation and its saved line items
-         * @description Only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. Reading does not release inventory. Saved names, periods, quantities and prices in the original order.
+         * @description With scope=before_checkout, only reservations with an owned hold, payment not started and no checkout attempt are in scope. A deadline that has passed is displayed as expired even before the release worker runs. With scope=history, reservations after checkout, confirmation, cancellation or refund are also in scope, using a separate response shape. It needs the facility's dedicated connection and returns 503 without one. It never falls back to the narrower scope. Actions are guidance for this moment. Each operation checks the customer, deadline, amounts and allocation again. Reading does not release inventory, contact the payment provider or change a booking. Saved names, periods, quantities and prices in the original order.
          */
         get: operations["getCustomerReservation"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/reservation-cancellations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview the cost of cancelling a whole confirmed booking
+         * @description No amount is reserved and no application is created. The earliest visit includes zero-price lines. The 24-hour rule includes the exact boundary. A manual decision, an existing cancellation, use already started or an inconsistent booking can prevent a new preview. Requires the customer's session and CSRF token. Do not log identifiers or amounts. Reject query parameters and unknown or duplicate JSON keys. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["previewReservationCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/reservation-cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Request a whole cancellation on the terms the customer confirmed
+         * @description Keep one random UUID v4 per application. The server recomputes the cost after waiting for locks and requires the confirmed currency and both amounts to match. An existing application with the same key and terms returns its original receipt. After a lost reply look up the original key. Never automatically submit another request, even with the same key. Requires the customer's session and CSRF token. Do not log identifiers or amounts. Reject query parameters and unknown or duplicate JSON keys. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["requestReservationCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/facilities/{facilityID}/reservation-cancellations/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up a previous cancellation acceptance without submitting again
+         * @description Use the original application key, including after the refund window has passed or inventory has been released. No matching receipt does not prove rollback. This operation cannot create or change a cancellation. Requires the customer's session and CSRF token. Do not log identifiers or amounts. Reject query parameters and unknown or duplicate JSON keys. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["getReservationCancellationReceipt"];
         delete?: never;
         options?: never;
         head?: never;
@@ -570,6 +630,26 @@ export interface paths {
          * @description The server selects the amount and currency from the reservation and reuses the same payment attempt on retries. The expiresAt field is the original hold deadline. The hosted page may have a separate lifetime. Receiving a link or returning from checkout cannot confirm payment. Do not log or cache the link. Query parameters and unknown or duplicate JSON keys are rejected. The executable returns 503 while a payment gateway is unavailable.
          */
         post: operations["createCheckoutSession"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/webhooks/stripe/checkout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Record a signed Stripe test Checkout event
+         * @description Accept one Stripe-Signature field and the original UTF-8 JSON bytes, up to 65536 bytes. Reject query parameters, encoded bodies and duplicate keys. Verify the delivery timestamp within 300 seconds of receiving the body. Only single-account test events for the configured API version are supported. No browser session is used. An acknowledgement covers a committed receipt or a matching redelivery. It cannot confirm a reservation or authorize a refund. The executable returns 503 while the endpoint is unconfigured.
+         */
+        post: operations["receiveStripeCheckoutEvent"];
         delete?: never;
         options?: never;
         head?: never;
@@ -600,6 +680,40 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description Test-mode snapshot of a Checkout Session. Both livemode values must be false. Events scoped to a connected account or organization are unsupported. A paid completion or asynchronous success requires a payment_intent ID. Expiration and asynchronous failure require an unpaid session. */
+        StripeCheckoutEvent: {
+            id: string;
+            /** @enum {string} */
+            object: "event";
+            /** @enum {string} */
+            type: "checkout.session.completed" | "checkout.session.async_payment_succeeded" | "checkout.session.async_payment_failed" | "checkout.session.expired";
+            /** @enum {string} */
+            api_version: "2026-12-16.endive";
+            /** @enum {boolean} */
+            livemode: false;
+            data: {
+                object: {
+                    id: string;
+                    /** @enum {string} */
+                    object: "checkout.session";
+                    /** @enum {string} */
+                    mode: "payment";
+                    /** @enum {string} */
+                    status: "complete" | "expired";
+                    /** @enum {string} */
+                    payment_status: "paid" | "unpaid";
+                    /**
+                     * Format: int64
+                     * @description Positive minor units written as decimal digits without fraction or exponent.
+                     */
+                    amount_total: number;
+                    currency: string;
+                    payment_intent?: string | null;
+                    /** @enum {boolean} */
+                    livemode: false;
+                };
+            };
+        };
         CheckoutSessionRequest: {
             /** Format: uuid */
             reservationID: string;
@@ -609,6 +723,46 @@ export interface components {
             reservationID: string;
             checkoutURL: string;
             expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+        };
+        /**
+         * Format: uuid
+         * @description Random UUID v4 identifying one cancellation application across facilities.
+         */
+        CancellationRequestID: string;
+        CancellationPreviewRequest: {
+            /** Format: uuid */
+            reservationID: string;
+        };
+        /** @description Confirmed costs in minor units. Exactly one of feeMinor and refundMinor must be positive. */
+        CancellationRequest: {
+            /** Format: uuid */
+            reservationID: string;
+            currency: string;
+            feeMinor: components["schemas"]["CartAmountMinor"];
+            refundMinor: components["schemas"]["CartAmountMinor"];
+        };
+        CancellationReceiptRequest: {
+            /** Format: uuid */
+            reservationID: string;
+            requestID: components["schemas"]["CancellationRequestID"];
+        };
+        CancellationPreview: {
+            currency: string;
+            feeMinor: components["schemas"]["CartAmountMinor"];
+            refundMinor: components["schemas"]["CartAmountMinor"];
+            /**
+             * @description Full refund before the start or at least 86400 seconds before it, respectively.
+             * @enum {string}
+             */
+            customerRule: "before_start" | "at_least_24_hours_before";
+            firstUseAt: components["schemas"]["AvailabilityMinute"];
+        };
+        CancellationReceipt: {
+            currency: string;
+            feeMinor: components["schemas"]["CartAmountMinor"];
+            refundMinor: components["schemas"]["CartAmountMinor"];
+            /** @description UTC time of acceptance with six fractional digits. This is not a refund timestamp. */
+            acceptedAt: string;
         };
         ReservationPage: {
             reservations: components["schemas"]["ReservationSummary"][];
@@ -633,6 +787,50 @@ export interface components {
         };
         ReservationDetail: {
             reservation: components["schemas"]["ReservationSummary"];
+            items: components["schemas"]["ReservationLine"][];
+        };
+        ReservationHistoryPage: {
+            scope: components["schemas"]["ReservationHistoryScope"];
+            reservations: components["schemas"]["ReservationHistoryEntry"][];
+            /** Format: uuid */
+            nextBefore?: string;
+        };
+        /**
+         * @description Distinguishes even an empty history page from a page of reservations before checkout.
+         * @enum {string}
+         */
+        ReservationHistoryScope: "history";
+        ReservationHistoryEntry: {
+            /** Format: uuid */
+            reservationID: string;
+            /** Format: uuid */
+            facilityID: string;
+            /** Format: uuid */
+            holdID: string;
+            /**
+             * @description processing means checkout or a refund is still being verified. awaiting_confirmation means payment arrived but the booking is not confirmed. under_review means the saved records do not support a more specific state.
+             * @enum {string}
+             */
+            status: "pending_payment" | "processing" | "awaiting_confirmation" | "confirmed" | "expired" | "cancelled" | "under_review";
+            /** @enum {string} */
+            paymentStatus: "not_started" | "checkout_started" | "processing" | "paid" | "expired" | "unknown";
+            /**
+             * @description A cancelled booking stays pending until the matching refund is verified.
+             * @enum {string}
+             */
+            refundStatus: "none" | "not_required" | "pending" | "succeeded" | "failed";
+            /** @description Staff must check the records. A verified refund can still be shown as succeeded. */
+            needsReview: boolean;
+            /** @description Operations available at the time of reading. Checkout is offered only with a configured gateway that accepts the saved amount, currency and deadline. Empty when needsReview is true. */
+            actions: ("start_checkout" | "resume_checkout" | "cancel_hold" | "preview_cancellation")[];
+            createdAt: components["schemas"]["InventoryHoldTimestamp"];
+            expiresAt: components["schemas"]["InventoryHoldTimestamp"];
+            currency: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+        };
+        ReservationHistoryDetail: {
+            scope: components["schemas"]["ReservationHistoryScope"];
+            reservation: components["schemas"]["ReservationHistoryEntry"];
             items: components["schemas"]["ReservationLine"][];
         };
         ReservationLine: {
@@ -2426,7 +2624,7 @@ export interface operations {
     listCustomerReservations: {
         parameters: {
             query: {
-                scope: "before_checkout";
+                scope: "before_checkout" | "history";
                 limit?: number;
                 /** @description Last ID on the previous page. A missing or no longer eligible anchor returns 404. */
                 before?: string;
@@ -2447,7 +2645,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReservationPage"];
+                    "application/json": components["schemas"]["ReservationPage"] | components["schemas"]["ReservationHistoryPage"];
                 };
             };
             400: components["responses"]["LocalFacilityBadRequest"];
@@ -2507,7 +2705,7 @@ export interface operations {
     getCustomerReservation: {
         parameters: {
             query: {
-                scope: "before_checkout";
+                scope: "before_checkout" | "history";
             };
             header: {
                 Origin: "http://localhost:5173";
@@ -2526,7 +2724,137 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ReservationDetail"];
+                    "application/json": components["schemas"]["ReservationDetail"] | components["schemas"]["ReservationHistoryDetail"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    previewReservationCancellation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The amount under the original customer policy at the current decision time. */
+            200: {
+                headers: {
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancellationPreview"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description A new cancellation amount is unavailable. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    requestReservationCancellation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": components["schemas"]["CancellationRequestID"];
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationRequest"];
+            };
+        };
+        responses: {
+            /** @description Original acceptance. The planned refund does not establish settlement or release. */
+            200: {
+                headers: {
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancellationReceipt"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description No acceptance confirmed for this key and these terms. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    getReservationCancellationReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description Original acceptance. The planned refund does not establish settlement or release. */
+            200: {
+                headers: {
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CancellationReceipt"];
                 };
             };
             400: components["responses"]["LocalFacilityBadRequest"];
@@ -2570,7 +2898,7 @@ export interface operations {
             401: components["responses"]["LocalFacilityUnauthorized"];
             403: components["responses"]["LocalFacilityForbidden"];
             404: components["responses"]["LocalFacilityNotFound"];
-            /** @description Reservation or hold no longer eligible for checkout. */
+            /** @description Reservation, hold or saved order terms not eligible for checkout. No new attempt is started. */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -2582,6 +2910,56 @@ export interface operations {
             413: components["responses"]["LocalFacilityTooLarge"];
             429: components["responses"]["LocalFacilityRateLimited"];
             503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    receiveStripeCheckoutEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StripeCheckoutEvent"];
+            };
+        };
+        responses: {
+            /** @description Receipt committed or the same event already recorded. */
+            204: {
+                headers: {
+                    "Cache-Control": string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Malformed delivery, invalid signature or unsupported event. */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LocalFacilityProblem"];
+                };
+            };
+            /** @description The raw body exceeds the delivery size limit. */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["LocalFacilityProblem"];
+                };
+            };
+            /** @description Receipt unavailable, including a session still being saved or an unresolved conflict. */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ServiceUnavailableProblem"];
+                };
+            };
         };
     };
     cancelInventoryHold: {
