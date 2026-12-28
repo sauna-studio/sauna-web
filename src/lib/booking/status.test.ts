@@ -8,8 +8,9 @@ const item = (
 	status: Summary['status'],
 	paymentStatus: Summary['paymentStatus'],
 	refundStatus: Summary['refundStatus'] = 'none',
-	needsReview = false
-) => ({ status, paymentStatus, refundStatus, needsReview, expiresAt: deadline });
+	needsReview = false,
+	cancelledBy?: Summary['cancelledBy']
+) => ({ status, paymentStatus, refundStatus, needsReview, expiresAt: deadline, cancelledBy });
 
 describe('reservation status', () => {
 	it.each([
@@ -33,6 +34,23 @@ describe('reservation status', () => {
 		expect(statusLabel(value, before)).toBe(status);
 		expect(refundLabel(value)).toBe(refund);
 		expect(explanation(value, before)).toContain(text);
+	});
+
+	it.each([
+		['pending', false, '返金手続き中', '返金の手続きをしています'],
+		['pending', true, '返金は未確認', '返金の完了を確認できていません'],
+		['succeeded', false, '返金済み', '返金しました'],
+		['failed', true, '返金未完了', '返金は完了していません']
+	] as const)('explains a cancellation by the facility (%s, %s)', (refund, review, label, text) => {
+		const value = item('cancelled', 'paid', refund, review, 'facility');
+		expect(statusLabel(value, before)).toBe('施設都合で取消');
+		expect(refundLabel(value)).toBe(label);
+		expect(explanation(value, before)).toContain('施設の都合により');
+		expect(explanation(value, before)).toContain('全額が返金の対象');
+		expect(explanation(value, before)).toContain(text);
+		expect(explanation(item('cancelled', 'paid', refund, review), before)).not.toContain(
+			'施設の都合'
+		);
 	});
 
 	it('claims a confirmed booking only without a pending review', () => {

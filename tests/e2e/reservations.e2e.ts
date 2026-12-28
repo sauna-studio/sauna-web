@@ -636,6 +636,17 @@ for (const [name, change, badge, texts] of [
 		['返金手続き中', '返金の手続きをしています']
 	],
 	[
+		'a cancellation by the facility with a pending refund',
+		{
+			status: 'cancelled',
+			paymentStatus: 'paid',
+			refundStatus: 'pending',
+			cancelledBy: 'facility'
+		},
+		'施設都合で取消',
+		['施設の都合により', '全額が返金の対象です', '返金手続き中']
+	],
+	[
 		'a completed refund that staff must still review',
 		{ status: 'cancelled', paymentStatus: 'paid', refundStatus: 'succeeded', needsReview: true },
 		'取消済み',
@@ -946,6 +957,7 @@ for (const accepted of [true, false])
 		await lookup.click();
 		if (!accepted) {
 			await expect(notice).toContainText('処理中の可能性があります');
+			await expect(notice).toContainText('予約の再検索');
 			await expect(notice).not.toContainText('失敗');
 			expect(calls).toHaveLength(3);
 			await resend.click();
@@ -960,6 +972,36 @@ for (const accepted of [true, false])
 		expect(calls).toHaveLength(accepted ? 3 : 4);
 		expect(await view.saved()).toBeNull();
 	});
+
+test('a cancellation by the facility ends an application that never arrived', async ({ page }) => {
+	const view = await openCancellation(page);
+	const { preview, apply, lookup, replies, show, open, state, panel, calls } = view;
+	replies[''].push('lost');
+	replies['/receipt'].push({ status: 404 });
+	await preview.click();
+	await apply.click();
+	await expect(view.notice).toContainText('申請結果を確認できていません');
+	await page.reload();
+	await page.getByRole('radio', { name: '決済後も含むすべて' }).check();
+	await show.click();
+	await open.click();
+	await lookup.click();
+	await expect(view.notice).toContainText('予約の再検索');
+	state.entry = {
+		...state.entry,
+		status: 'cancelled',
+		refundStatus: 'pending',
+		cancelledBy: 'facility',
+		actions: []
+	};
+	await show.click();
+	await open.click();
+	await expect(panel).toContainText('施設の都合により');
+	await expect(panel).toContainText('返金手続き中');
+	await expect(lookup).toHaveCount(0);
+	expect(await view.saved()).toBeNull();
+	expect(calls).toHaveLength(3);
+});
 
 test('another login cannot see an unresolved application and a cancelled booking resolves it', async ({
 	page

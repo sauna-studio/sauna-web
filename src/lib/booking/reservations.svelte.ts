@@ -268,7 +268,7 @@ export class Reservations {
 			await this.authorize(signal);
 			this.resendable = true;
 			this.notice =
-				'この申請が受け付けられたことを確認できません。処理中の可能性があります。時間をおいて、もう一度確認してください。';
+				'この申請が受け付けられたことを確認できません。処理中の可能性があります。時間をおいて、もう一度確認してください。予約の状況が変わっている場合もあるため、予約の再検索もお試しください。';
 			return;
 		}
 		await this.authorize(signal);

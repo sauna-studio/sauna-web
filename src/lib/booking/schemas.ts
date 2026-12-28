@@ -209,6 +209,7 @@ const reservationHistoryEntry = z
 		]),
 		refundStatus: z.enum(['none', 'not_required', 'pending', 'succeeded', 'failed']),
 		needsReview: z.boolean(),
+		cancelledBy: z.literal('facility').optional(),
 		actions: z
 			.array(z.enum(['start_checkout', 'resume_checkout', 'cancel_hold', 'preview_cancellation']))
 			.max(2),
@@ -232,6 +233,9 @@ const reservationHistoryEntry = z
 			!!historyStates[status][paymentStatus]?.includes(refundStatus) &&
 			(entry.needsReview || (status !== 'under_review' && refundStatus !== 'failed')) &&
 			(!entry.needsReview || !actions.length) &&
+			// The facility can only cancel a paid booking, and always refunds it.
+			(!entry.cancelledBy ||
+				(status === 'cancelled' && !['none', 'not_required'].includes(refundStatus))) &&
 			new Set(actions).size === actions.length &&
 			actions.every((action) => allowed[action])
 		);

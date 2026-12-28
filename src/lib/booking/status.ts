@@ -2,7 +2,7 @@ import type { Summary } from './client.js';
 
 type State = Pick<
 	Summary,
-	'status' | 'paymentStatus' | 'refundStatus' | 'needsReview' | 'expiresAt'
+	'status' | 'paymentStatus' | 'refundStatus' | 'needsReview' | 'expiresAt' | 'cancelledBy'
 >;
 
 const waitForResult =
@@ -28,7 +28,7 @@ export function statusLabel(item: State, now: number) {
 		case 'expired':
 			return '期限切れ';
 		case 'cancelled':
-			return '取消済み';
+			return item.cancelledBy ? '施設都合で取消' : '取消済み';
 		case 'under_review':
 			return '要確認';
 	}
@@ -99,7 +99,11 @@ export function explanation(item: State, now: number) {
 				? '支払いの期限を過ぎたため、予約は確定していません。'
 				: '仮押さえの期限を過ぎました。在庫への反映には時間がかかる場合があります。';
 		case 'cancelled':
-			return 'この予約は取り消されました。' + refundText(item);
+			return (
+				(item.cancelledBy
+					? '施設の都合により、この予約は取り消されました。お支払いの全額が返金の対象です。'
+					: 'この予約は取り消されました。') + refundText(item)
+			);
 		case 'under_review':
 			return '保存された記録だけでは、予約の状況を確認できません。';
 	}
