@@ -12,6 +12,8 @@
 		ArrowRight
 	} from '@lucide/svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import ConversationPanel from '#lib/booking/conversation-panel.svelte';
+	import { Conversation } from '#lib/booking/conversation.svelte.js';
 	import { Reservations } from '#lib/booking/reservations.svelte.js';
 	import { displayTime, money, interval } from '#lib/booking/cart.js';
 	import { canCheckout, type Scope, type Summary } from '#lib/booking/client.js';
@@ -20,6 +22,7 @@
 
 	let { data }: PageProps = $props();
 	const history = new Reservations();
+	const conversation = new Conversation(history);
 	// The old page stays interactive while the next route is loading.
 	beforeNavigate(() => history.interrupt());
 	let ready = $state(false);
@@ -491,6 +494,11 @@
 					{/if}
 				{/if}
 			</section>
+			{#if selected}
+				{#key selected.reservationID}
+					<ConversationPanel {conversation} booking={selected} />
+				{/key}
+			{/if}
 		{/if}
 	</main>
 </div>

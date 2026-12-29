@@ -117,7 +117,9 @@ test('customer changes tent count, requotes, holds and cancels a two-night stay 
 		history.setDefaultTimeout(6500);
 		const reads: number[] = [];
 		history.on('response', (response) => {
-			if (new URL(response.url()).pathname.startsWith('/booking/api/'))
+			const { pathname } = new URL(response.url());
+			// Each opened detail also reads its messages.
+			if (pathname.startsWith('/booking/api/') && !pathname.endsWith('/messages'))
 				reads.push(response.status());
 		});
 		try {

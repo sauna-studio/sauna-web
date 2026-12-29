@@ -734,3 +734,113 @@ describe('cancellation of a confirmed booking', () => {
 		}
 	});
 });
+
+describe('messages about a booking', () => {
+	const messagesPath = `${reservePath}/${reservationID}/messages`;
+	const message = (number: number) => ({
+		number,
+		from: number % 2 ? 'customer' : 'facility',
+		text: 'タオルはありますか？\nhttps://example.invalid',
+		sentAt: '2100-01-01T00:00:00.000001Z'
+	});
+	const page = (...numbers: number[]) => ({ messages: numbers.map(message), more: false });
+	function read(search = '') {
+		const call = input(messagesPath, null);
+		const url = new URL(call.url.href + search);
+		const headers = new Headers(call.request.headers);
+		for (const name of ['X-Sauna-CSRF', 'Content-Type']) headers.delete(name);
+		headers.set('Sec-Fetch-Mode', 'cors');
+		headers.set('Sec-Fetch-Dest', 'empty');
+		return { ...call, url, request: new Request(url, { headers }) };
+	}
+	function write(body: unknown, retryKey: string | null = key, path = messagesPath) {
+		const call = input(path, JSON.stringify(body));
+		if (retryKey) call.request.headers.set('Idempotency-Key', retryKey);
+		return call;
+	}
+
+	it('reads one contiguous page in the requested direction', async () => {
+		for (const [search, numbers] of [
+			['?limit=25', [3, 2, 1]],
+			['?limit=25&before=3', [2, 1]],
+			['?limit=25&after=0', [1, 2]],
+			['?after=2147483647&limit=25', []]
+		] as const) {
+			const { response, fetcher } = await run(read(search), Response.json(page(...numbers)));
+			expect(response.status).toBe(200);
+			expect(await response.json()).toEqual(page(...numbers));
+			const [url, options] = fetcher.mock.calls[0];
+			expect(url).toBe(`http://127.0.0.1:8080/${messagesPath}${search}`);
+			expect([...new Headers(options?.headers).keys()].sort()).toEqual(['cookie', 'origin']);
+		}
+		for (const [search, reply] of [
+			['?limit=25', page(...Array.from({ length: 26 }, (_, index) => 26 - index))],
+			['?limit=25&before=3', page(3, 2)],
+			['?limit=25&after=1', page(3, 4)],
+			['?limit=25', { ...page(1), conversation: {} }],
+			['?limit=25', { messages: [{ ...message(2), senderName: '佐藤' }], more: false }]
+		] as const) {
+			const { response } = await run(read(search), Response.json(reply));
+			expect(response.status).toBe(503);
+			expect(await response.text()).not.toContain('佐藤');
+		}
+	});
+
+	it('passes on a full page of the longest messages', async () => {
+		const long = {
+			messages: Array.from({ length: 25 }, (_, index) => ({
+				...message(2147483647 - index),
+				text: '👨'.repeat(1000)
+			})),
+			more: true
+		};
+		const { response } = await run(read('?limit=25'), Response.json(long));
+		expect(response.status).toBe(200);
+		expect(await response.json()).toEqual(long);
+	});
+
+	it('sends one text with its retry key and returns only the number', async () => {
+		const { response, fetcher } = await run(write({ text: 'はい' }), Response.json({ number: 7 }));
+		expect(await response.json()).toEqual({ number: 7 });
+		const [url, options] = fetcher.mock.calls[0];
+		expect(url).toBe('http://127.0.0.1:8080/' + messagesPath);
+		expect(new Headers(options?.headers).get('Idempotency-Key')).toBe(key);
+		expect(JSON.parse(new TextDecoder().decode(options?.body as ArrayBuffer))).toEqual({
+			text: 'はい'
+		});
+		const leak = await run(write({ text: 'はい' }), Response.json({ number: 7, senderID: key }));
+		expect(leak.response.status).toBe(503);
+		for (const status of [404, 409, 429]) {
+			const refused = await run(write({ text: 'はい' }), new Response(null, { status }));
+			expect(refused.response.status).toBe(status);
+		}
+	});
+
+	it('refuses other operations, fields and queries before the API', async () => {
+		for (const [call, status] of [
+			[read(''), 400],
+			[read('?limit=50'), 400],
+			[read('?limit=25&limit=25'), 400],
+			...[
+				'before=3&after=1',
+				'after=-1',
+				'after=01',
+				'after=2147483648',
+				'after=1&after=2',
+				'from=facility'
+			].map((query) => [read('?limit=25&' + query), 400] as const),
+			[write({ text: 'a' }, null), 400],
+			[write({ text: 'a' }, 'x'), 400],
+			[write({ text: '' }), 400],
+			[write({ text: 'a', seenNumber: 1 }), 400],
+			[write({ text: 'a'.repeat(4001) }), 400],
+			[write({ text: 'a' }, key, messagesPath + '/dismiss'), 404],
+			[write({ text: 'a' }, key, 'staff/' + messagesPath), 404],
+			[write({ text: 'a' }, key, `${reservePath}/x/messages`), 404]
+		] as const) {
+			const { response, fetcher } = await run(call);
+			expect(response.status).toBe(status);
+			expect(fetcher).not.toHaveBeenCalled();
+		}
+	});
+});

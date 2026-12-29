@@ -55,6 +55,8 @@ async function visit(page: Page) {
 	await page.route('**/booking/api/**', (route) => {
 		const request = route.request();
 		const url = new URL(request.url());
+		if (url.pathname.endsWith('/messages'))
+			return route.fulfill({ json: { messages: [], more: false } });
 		const reservation = cancelled ? { ...summary, status: 'cancelled' } : summary;
 		if (request.method() === 'GET') {
 			expect(url.searchParams.get('scope')).toBe('before_checkout');
@@ -585,6 +587,7 @@ async function openHistory(page: Page, initial: Partial<Entry>) {
 	const state = { entry: { ...entry, ...initial } as Entry, status: 200 };
 	const scopes: (string | null)[] = [];
 	await page.route('**' + path + '**', (route) => {
+		if (new URL(route.request().url()).pathname.endsWith('/messages')) return route.fallback();
 		const request = route.request();
 		const url = new URL(request.url());
 		if (request.method() !== 'GET') return route.fallback();
