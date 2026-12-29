@@ -62,7 +62,7 @@ The GET form works without JavaScript. Dates and times are in Asia/Tokyo. Day vi
 
 The server sends anonymous GET requests to the published product list and per-product availability endpoints on 127.0.0.1:8080. It rejects redirects and unexpected responses, sends no authentication headers and returns no-store pages. To bound usage of the API's shared rate limit, a search shows the first eight products of one kind, requests two at a time, stops scheduling on 429 and uses a five-second deadline. There is no pagination. Each remaining count is an independent snapshot. A failed request does not imply zero stock. The search neither reserves inventory nor calculates prices.
 
-Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at 46f40fd9c61e3269402012608f54cf0aa2d3c79b. Only generated types are committed alongside that snapshot.
+Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at 536b34d5148db141fc6a5219d7210fb929950f30. Only generated types are committed alongside that snapshot.
 
 ## Booking cart
 

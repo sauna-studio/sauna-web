@@ -332,6 +332,22 @@ describe('reservation history', () => {
 		])
 			expect(accepts({ status, paymentStatus, refundStatus, needsReview, actions })).toBe(true);
 	});
+	it('accepts a cancellation by the facility only with a refund', () => {
+		const cancelled = { status: 'cancelled', actions: [], cancelledBy: 'facility' };
+		expect(accepts({ ...cancelled, refundStatus: 'pending' })).toBe(true);
+		expect(accepts({ ...cancelled, refundStatus: 'succeeded' })).toBe(true);
+		expect(accepts({ ...cancelled, refundStatus: 'failed', needsReview: true })).toBe(true);
+		for (const change of [
+			{ ...cancelled, refundStatus: 'not_required' },
+			{ ...cancelled, paymentStatus: 'not_started' },
+			{ ...cancelled, refundStatus: 'pending', cancelledBy: 'customer' },
+			{ ...cancelled, refundStatus: 'pending', cancelledBy: null },
+			{ ...cancelled, refundStatus: 'pending', closureReason: 'flood' },
+			{ cancelledBy: 'facility' },
+			{ status: 'processing', refundStatus: 'pending', actions: [], cancelledBy: 'facility' }
+		])
+			expect(accepts(change)).toBe(false);
+	});
 	it('rejects actions and reviews that contradict the state', () => {
 		for (const change of [
 			{ actions: ['start_checkout'] },
