@@ -90,7 +90,12 @@ export class Reservations {
 		this.unsettled = true;
 	}
 
-	private lost() {
+	/** The person whose bookings are open. */
+	get userID() {
+		return this.owner?.userID;
+	}
+
+	lost() {
 		const { applying } = this;
 		this.reset(
 			'ログインが必要です。セッションを確認してから、もう一度検索してください。' +
@@ -151,7 +156,7 @@ export class Reservations {
 		};
 	}
 
-	private async authorize(signal: AbortSignal) {
+	async authorize(signal: AbortSignal) {
 		const current = await readSession(AbortSignal.any([signal, AbortSignal.timeout(12000)]));
 		signal.throwIfAborted();
 		if (

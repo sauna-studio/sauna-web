@@ -16,6 +16,13 @@ import {
 	reservationPageSchema,
 	reservationSchema
 } from '#lib/booking/schemas.js';
+import {
+	matchesRange,
+	messagePageSchema,
+	messageReceiptSchema,
+	messageRequestSchema,
+	pageSize
+} from '#lib/booking/messages.js';
 import { authOrigin } from './auth-proxy.js';
 import { bodyLimit, boundedBody, discard } from './proxy-body.js';
 
@@ -38,6 +45,18 @@ const cancellations = {
 	request: { input: cancellationRequestSchema, output: cancellationReceiptSchema },
 	receipt: { input: cancellationReceiptRequestSchema, output: cancellationReceiptSchema }
 };
+const place = z
+	.string()
+	.regex(/^(?:0|[1-9][0-9]{0,9})$/)
+	.transform(Number)
+	.pipe(z.int32());
+const messageQuery = z
+	.strictObject({
+		limit: z.literal(String(pageSize)),
+		before: place.optional(),
+		after: place.optional()
+	})
+	.refine(({ before, after }) => before === undefined || after === undefined);
 const pageQuery = z.strictObject({
 	scope: z.enum(['before_checkout', 'history']),
 	limit: z
@@ -54,6 +73,24 @@ function failure(status: number) {
 	);
 }
 
+/** Rejects encoded aliases, empty components and duplicates before converting to an object. */
+function parameters(url: URL) {
+	const params = url.searchParams;
+	const plain =
+		url.search === '?' + params.toString() && new Set(params.keys()).size === params.size;
+	return url.search.length <= 128 && plain ? Object.fromEntries(params) : null;
+}
+
+function messageRead(url: URL) {
+	const query = messageQuery.safeParse(parameters(url));
+	if (!query.success) return null;
+	const { before, after } = query.data;
+	return {
+		input: null,
+		output: messagePageSchema.refine((page) => matchesRange(page, { before, after }))
+	};
+}
+
 type Row = { facilityID: string; reservationID: string };
 function reservationRead(url: URL, facilityID: string, reservationID?: string) {
 	if (reservationID) {
@@ -66,12 +103,7 @@ function reservationRead(url: URL, facilityID: string, reservationID?: string) {
 			return { input: null, output: reservationHistoryDetailSchema.refine(requested) };
 		return null;
 	}
-	if (url.search.length > 128) return null;
-	const params = url.searchParams;
-	// Reject encoded aliases, empty components and duplicates before converting to an object.
-	if (url.search !== '?' + params.toString() || new Set(params.keys()).size !== params.size)
-		return null;
-	const query = pageQuery.safeParse(Object.fromEntries(params));
+	const query = pageQuery.safeParse(parameters(url));
 	if (!query.success) return null;
 	const limit = Number(query.data.limit ?? 10);
 	const before = query.data.before?.toLowerCase();
@@ -96,6 +128,13 @@ function route(method: string, url: URL, path: string) {
 	const parts = path.split('/');
 	const [prefix, facilityID, resource, id, cancel] = parts;
 	if (prefix !== 'facilities' || !guid.safeParse(facilityID).success) return null;
+	const messages =
+		parts.length === 5 &&
+		resource === 'reservations' &&
+		guid.safeParse(id).success &&
+		cancel === 'messages';
+	if (messages && method === 'GET')
+		return { facilityID, resource: 'messages', operation: messageRead(url) };
 	if (method === 'GET') {
 		if (
 			resource !== 'reservations' ||
@@ -105,6 +144,12 @@ function route(method: string, url: URL, path: string) {
 		return { facilityID, resource, operation: reservationRead(url, facilityID, id) };
 	}
 	if (method !== 'POST' || url.search) return null;
+	if (messages)
+		return {
+			facilityID,
+			resource: 'message',
+			operation: { input: messageRequestSchema, output: messageReceiptSchema }
+		};
 	if (
 		parts.length === 3 &&
 		(resource === 'cart-quotes' ||
@@ -182,7 +227,7 @@ export async function proxyBooking(
 		headers.set('X-Sauna-CSRF', csrf);
 	}
 	const key = input.get('Idempotency-Key');
-	if (target.resource === 'inventory-holds') {
+	if (target.resource === 'inventory-holds' || target.resource === 'message') {
 		if (!key || !guid.safeParse(key).success) return failure(400);
 		headers.set('Idempotency-Key', key);
 	} else if (target.resource === 'cancellation-request') {

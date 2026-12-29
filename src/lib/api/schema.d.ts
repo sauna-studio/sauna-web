@@ -548,6 +548,254 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/staff/facilities/{facilityID}/reservation-cancellations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check whether the facility can cancel a booking
+         * @description Owners, managers and staff may read. Changes nothing and takes no locks, so the answer can be outdated when the cancellation is requested. Leaves out the customer. Unknown and foreign bookings share a fixed 404. Query parameters, an Idempotency-Key and unknown or duplicate JSON keys are rejected. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["staffPreviewCancellation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/reservation-cancellations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel a paid booking for the facility and refund all of it
+         * @description Owners and managers only. The first visit must not have started. Nobody can cancel their own booking. The refund is always the whole payment. Send the currency and amount that the person confirmed. Keep one random UUID v4 per cancellation. The same person gets the original receipt for the same request, even after the visit or the refund, while they are still an owner or manager. After a lost reply look up the original key. A 404 or 409 does not prove that an earlier request failed. Register a stop first. Otherwise the seats return to sale after the refund. Query parameters and unknown or duplicate JSON keys are rejected. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["staffCancelBooking"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/reservation-cancellations/receipt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Look up a cancellation by the facility without submitting again
+         * @description Owners, managers and staff may read, whoever decided. Never returns a cancellation by the customer. A 404 does not prove that an earlier request failed. This operation cannot create or change a cancellation. Query parameters, an Idempotency-Key and unknown or duplicate JSON keys are rejected. The executable returns 503 without a configured cancellation connection.
+         */
+        post: operations["staffGetCancellationReceipt"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/conversations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List conversations about bookings, latest first
+         * @description Owners, managers and staff may read. With waiting=true only conversations whose last customer message was neither answered nor dismissed. Pass both values of next to continue. A conversation moves to the top when a message arrives, so pages do not show one single moment. The customer, amounts and payment details are never included. Unknown and foreign facilities share a fixed 404. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["staffListConversations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/reservations/{reservationID}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the conversation about a booking
+         * @description Owners, managers and staff may read, even before the first message. Without before or after the newest messages come first. Names the colleague who answered, but not the customer. The text is personal data. Show it as plain text without links and never log it. Unknown and foreign bookings share a fixed 404. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["staffListBookingMessages"];
+        put?: never;
+        /**
+         * Write to the customer for the facility
+         * @description Owners, managers and staff may write, also first. The customer sees only that the facility wrote. seenNumber is the last number on the screen, or 0. Customer messages up to it stop waiting for a reply and later ones keep waiting. Keep one Idempotency-Key per message. A retry by the same person with the same text returns the number of the saved message. Messages cannot be changed or deleted. Query parameters and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["staffSendBookingMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/reservations/{reservationID}/messages/dismiss": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mark messages as needing no reply
+         * @description Owners, managers and staff. Customer messages up to seenNumber stop waiting for a reply. A later customer message waits again. The mark never moves back, so repeating the request is safe. The customer does not see it. A number beyond the last message, or any number before the first message, is rejected with 400. Query parameters, an Idempotency-Key and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["staffDismissBookingMessages"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/shifts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List work and leave that overlap a period
+         * @description Owners, managers and staff may read. The period covers at most 62 days. Cancelled entries are left out. Staff see the entries of current members only, a colleague's leave without its category, and no revision. Pass both values of next to continue. The position stays valid if that entry moves, but the pages do not show one single moment. Unknown and foreign facilities share a fixed 404. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["staffListShifts"];
+        put?: never;
+        /**
+         * Register work or leave for a member
+         * @description Owners and managers only. The end must be in the future. Work covers at most 24 hours and leave at most 93 days. Entries of one person in one facility never overlap. Entries in other facilities are neither checked nor mentioned. Keep one Idempotency-Key per entry. A retry by the same person with the same conditions returns the entry as it is now, even after a change or cancellation. Query parameters and unknown, null or duplicate JSON keys are rejected.
+         */
+        post: operations["staffRegisterShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/shifts/{shiftID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change the period or the leave category
+         * @description Owners and managers only. Send the revision from the last read. The person and the kind cannot change. The new end must be in the future, or the reply is 400. Entries that are over cannot change, and the start stays fixed once it has passed. Values that are already current return the same revision. After a lost reply, read the recorded changes of the entry. The list leaves out cancelled entries and those outside the period. Do not resend automatically. Query parameters, an Idempotency-Key and unknown, null or duplicate JSON keys are rejected.
+         */
+        put: operations["staffChangeShift"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/shifts/{shiftID}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an entry that is not over
+         * @description Owners and managers only. Send the revision from the last read. A cancellation cannot be undone. Entries of a person who left can still be cancelled. After a lost reply, read the recorded changes of the entry. A missing entry in the list does not prove the cancellation. Query parameters, an Idempotency-Key and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["staffCancelShift"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/shifts/{shiftID}/changes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the recorded changes of an entry
+         * @description Owners and managers only. Newest first, including the registration. Each row is the entry after that change. Pass next as before to read older rows. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["staffListShiftChanges"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the current members and their work names
+         * @description Owners and managers only. The name is missing until somebody enters one. Pass next as after to continue. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["staffListMembers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/staff/facilities/{facilityID}/members/{personID}/name": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set a member's work name
+         * @description Owners and managers only. The name need not be the legal name. It is trimmed. After that it has 1 to 40 Unicode code points, so a variant kanji counts as two. It must not contain line breaks, control characters or characters that show nothing. Send the nameRevision from the last read, or 0 without a name. Earlier names are not kept. The same name returns the same revision. After a lost reply, read the members again. Query parameters, an Idempotency-Key and unknown or duplicate JSON keys are rejected.
+         */
+        put: operations["staffSetMemberName"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/staff/facilities/{facilityID}/products/{productID}/price": {
         parameters: {
             query?: never;
@@ -784,6 +1032,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/facilities/{facilityID}/reservations/{reservationID}/messages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the conversation about an own booking
+         * @description Any booking with a hold is in scope, whatever its payment or status. Without before or after the newest messages come first. Never says who answered for the facility. Show the text as plain text without links and never log it. Missing and foreign bookings share a fixed 404. Unknown and duplicate query parameters and an Idempotency-Key are rejected.
+         */
+        get: operations["listBookingMessages"];
+        put?: never;
+        /**
+         * Write to the facility about an own booking
+         * @description Allowed whatever the status of the booking, and without an end date. At most 30 messages per hour to one facility. A 429 means this limit or the short limit that all requests share. Wait and retry with the same key in both cases. Keep one Idempotency-Key per message. A retry with the same text returns the number of the saved message and does not count again. Messages cannot be changed or deleted. Query parameters and unknown or duplicate JSON keys are rejected.
+         */
+        post: operations["sendBookingMessage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/facilities/{facilityID}/reservation-cancellations/preview": {
         parameters: {
             query?: never;
@@ -989,6 +1261,41 @@ export interface components {
             currency: string;
             feeMinor: components["schemas"]["CartAmountMinor"];
             refundMinor: components["schemas"]["CartAmountMinor"];
+            /** @description UTC time of acceptance with six fractional digits. This is not a refund timestamp. */
+            acceptedAt: string;
+        };
+        /** @description refundMinor is present only for available and accepted. For accepted it is the refund that was agreed. */
+        FacilityCancellationPreview: {
+            /**
+             * @description available means that an owner or manager can cancel now. unpaid and inactive bookings have no recorded payment. started means that the first visit has begun. own_booking belongs to the person who asked. needs_review needs individual handling, for example after a late payment, a dispute or another refund.
+             * @enum {string}
+             */
+            state: "available" | "accepted" | "unpaid" | "inactive" | "started" | "own_booking" | "needs_review";
+            currency: string;
+            totalMinor: components["schemas"]["CartAmountMinor"];
+            refundMinor?: components["schemas"]["CartAmountMinor"];
+            firstUseAt?: components["schemas"]["RecordedInstant"];
+            /** @description Present only for available. Allocations whose period the stops together do not cover completely. Their seats return to sale after the refund. */
+            uncoveredAllocations?: number;
+            /** @description UTC time of acceptance with six fractional digits. This is not a refund timestamp. */
+            acceptedAt?: string;
+            /**
+             * @description Present only for accepted.
+             * @enum {string}
+             */
+            acceptedBy?: "customer" | "facility";
+        };
+        FacilityCancellationRequest: {
+            /** Format: uuid */
+            reservationID: string;
+            reason: components["schemas"]["InventoryBlockReason"];
+            currency: string;
+            refundMinor: components["schemas"]["CartAmountMinor"];
+        };
+        FacilityCancellationReceipt: {
+            currency: string;
+            refundMinor: components["schemas"]["CartAmountMinor"];
+            reason: components["schemas"]["InventoryBlockReason"];
             /** @description UTC time of acceptance with six fractional digits. This is not a refund timestamp. */
             acceptedAt: string;
         };
@@ -1313,6 +1620,154 @@ export interface components {
             name: string;
             /** @enum {string} */
             role: "owner" | "manager" | "staff";
+        };
+        /** @enum {string} */
+        StaffLeaveCategory: "paid" | "special" | "absence" | "other";
+        /** @description name is missing until somebody enters one. leaveCategory is present for leave when the reader is an owner, a manager or that person. revision is present for owners and managers only. */
+        StaffShift: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            personID: string;
+            name?: string;
+            /** @description False once the person left the facility. Only owners and managers see such entries. */
+            currentMember: boolean;
+            /** @enum {string} */
+            kind: "work" | "leave";
+            leaveCategory?: components["schemas"]["StaffLeaveCategory"];
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+            cancelled: boolean;
+            revision?: number;
+        };
+        StaffShiftPosition: {
+            /** Format: uuid */
+            after: string;
+            afterStartsAt: components["schemas"]["AvailabilityMinute"];
+        };
+        StaffShiftPage: {
+            shifts: components["schemas"]["StaffShift"][];
+            next?: components["schemas"]["StaffShiftPosition"];
+        };
+        /** @description leaveCategory is required for leave and rejected for work. */
+        StaffShiftRegistration: {
+            /** Format: uuid */
+            personID: string;
+            /** @enum {string} */
+            kind: "work" | "leave";
+            leaveCategory?: components["schemas"]["StaffLeaveCategory"];
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+        };
+        /** @description leaveCategory is required for leave and rejected for work. */
+        StaffShiftChangeRequest: {
+            expectedRevision: number;
+            leaveCategory?: components["schemas"]["StaffLeaveCategory"];
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+        };
+        StaffShiftCancellation: {
+            expectedRevision: number;
+        };
+        StaffShiftChange: {
+            revision: number;
+            /** Format: uuid */
+            changedBy: string;
+            changedByName?: string;
+            leaveCategory?: components["schemas"]["StaffLeaveCategory"];
+            startsAt: components["schemas"]["AvailabilityMinute"];
+            endsAt: components["schemas"]["AvailabilityMinute"];
+            cancelled: boolean;
+            recordedAt: components["schemas"]["RecordedInstant"];
+        };
+        StaffShiftChangePage: {
+            changes: components["schemas"]["StaffShiftChange"][];
+            next?: number;
+        };
+        StaffMember: {
+            /** Format: uuid */
+            personID: string;
+            /** @enum {string} */
+            role: "owner" | "manager" | "staff";
+            name?: string;
+            nameRevision: number;
+        };
+        StaffMemberPage: {
+            members: components["schemas"]["StaffMember"][];
+            /** Format: uuid */
+            next?: string;
+        };
+        StaffMemberNameRequest: {
+            expectedRevision: number;
+            name: string;
+        };
+        /** @description Trimmed plain text of 1 to 1000 Unicode code points with line feeds for line breaks. Requests may add surrounding space or use CRLF. Other control characters, characters that change the direction of text and text that shows nothing are rejected with 400. */
+        BookingMessageText: string;
+        BookingMessage: {
+            number: number;
+            /** @enum {string} */
+            from: "customer" | "facility";
+            text: components["schemas"]["BookingMessageText"];
+            sentAt: components["schemas"]["RecordedInstant"];
+        };
+        BookingMessagePage: {
+            messages: components["schemas"]["BookingMessage"][];
+            /** @description Further messages exist in the direction of this page. */
+            more: boolean;
+        };
+        BookingMessageRequest: {
+            text: components["schemas"]["BookingMessageText"];
+        };
+        BookingMessageReceipt: {
+            number: number;
+        };
+        /** @description senderID and senderName only appear on messages from the facility. */
+        StaffBookingMessage: {
+            number: number;
+            /** @enum {string} */
+            from: "customer" | "facility";
+            text: components["schemas"]["BookingMessageText"];
+            sentAt: components["schemas"]["RecordedInstant"];
+            /** Format: uuid */
+            senderID?: string;
+            senderName?: string;
+        };
+        StaffBookingMessagePage: {
+            conversation: components["schemas"]["StaffConversation"];
+            messages: components["schemas"]["StaffBookingMessage"][];
+            /** @description Further messages exist in the direction of this page. */
+            more: boolean;
+        };
+        StaffBookingMessageRequest: {
+            seenNumber: number;
+            text: components["schemas"]["BookingMessageText"];
+        };
+        StaffBookingDismissal: {
+            seenNumber: number;
+        };
+        StaffConversation: {
+            /** Format: uuid */
+            reservationID: string;
+            /**
+             * @description confirmed includes bookings whose accepted cancellation is still being processed, so do not tell customers to come because of it. pending_payment remains after the deadline once a checkout began.
+             * @enum {string}
+             */
+            status: "pending_payment" | "confirmed" | "cancelled" | "expired";
+            products: string[];
+            startsAt: components["schemas"]["RecordedInstant"];
+            endsAt: components["schemas"]["RecordedInstant"];
+            lastNumber: number;
+            lastMessageAt?: components["schemas"]["RecordedInstant"];
+            waiting: boolean;
+        };
+        StaffConversationPosition: {
+            /** Format: uuid */
+            after: string;
+            afterMessageAt: components["schemas"]["RecordedInstant"];
+        };
+        StaffConversationPage: {
+            conversations: components["schemas"]["StaffConversation"][];
+            next?: components["schemas"]["StaffConversationPosition"];
         };
         StaffFacilityPage: {
             facilities: components["schemas"]["StaffFacility"][];
@@ -3126,6 +3581,572 @@ export interface operations {
             503: components["responses"]["LocalFacilityUnavailable"];
         };
     };
+    staffPreviewCancellation: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationPreviewRequest"];
+            };
+        };
+        responses: {
+            /** @description The current state of the booking. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacilityCancellationPreview"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffCancelBooking: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": components["schemas"]["CancellationRequestID"];
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FacilityCancellationRequest"];
+            };
+        };
+        responses: {
+            /** @description The original acceptance. It does not establish that the refund was sent or paid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacilityCancellationReceipt"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description No acceptance confirmed for this key and these terms, including an unknown or foreign booking. Look at the booking again. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffGetCancellationReceipt: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CancellationReceiptRequest"];
+            };
+        };
+        responses: {
+            /** @description The original acceptance. It does not establish that the refund was sent or paid. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FacilityCancellationReceipt"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffListConversations: {
+        parameters: {
+            query?: {
+                waiting?: boolean;
+                limit?: number;
+                after?: string;
+                afterMessageAt?: components["schemas"]["RecordedInstant"];
+            };
+            header: {
+                Origin: "http://localhost:5174";
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of conversations. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffConversationPage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffListBookingMessages: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Older messages than this number, newest first. Not together with after. */
+                before?: number;
+                /** @description Newer messages than this number, oldest first. */
+                after?: number;
+            };
+            header: {
+                Origin: "http://localhost:5174";
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The booking and one page of messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffBookingMessagePage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffSendBookingMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBookingMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The number of the saved message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingMessageReceipt"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The key was already used in this conversation by another person or with another text. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffDismissBookingMessages: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffBookingDismissal"];
+            };
+        };
+        responses: {
+            /** @description The conversation after the mark. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffConversation"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffListShifts: {
+        parameters: {
+            query: {
+                startsAt: components["schemas"]["AvailabilityMinute"];
+                endsAt: components["schemas"]["AvailabilityMinute"];
+                limit?: number;
+                after?: string;
+                afterStartsAt?: components["schemas"]["AvailabilityMinute"];
+            };
+            header: {
+                Origin: "http://localhost:5174";
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of entries, ordered by start. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffShiftPage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffRegisterShift: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffShiftRegistration"];
+            };
+        };
+        responses: {
+            /** @description The registered entry, or the current state of the original for a retry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffShift"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The time overlaps another entry of this person, or the key was already used by another person or with other conditions. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffChangeShift: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+                shiftID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffShiftChangeRequest"];
+            };
+        };
+        responses: {
+            /** @description The entry after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffShift"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The revision is no longer current, the new period overlaps another entry, the entry is over or has begun, or its person left. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffCancelShift: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+                shiftID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffShiftCancellation"];
+            };
+        };
+        responses: {
+            /** @description The cancelled entry. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffShift"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The revision is no longer current, or the entry is over or already cancelled. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffListShiftChanges: {
+        parameters: {
+            query?: {
+                limit?: number;
+                before?: number;
+            };
+            header: {
+                Origin: "http://localhost:5174";
+            };
+            path: {
+                facilityID: string;
+                shiftID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffShiftChangePage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffListMembers: {
+        parameters: {
+            query?: {
+                limit?: number;
+                after?: string;
+            };
+            header: {
+                Origin: "http://localhost:5174";
+            };
+            path: {
+                facilityID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of members, ordered by ID. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMemberPage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    staffSetMemberName: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5174";
+                "X-Sauna-CSRF": string;
+            };
+            path: {
+                facilityID: string;
+                personID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StaffMemberNameRequest"];
+            };
+        };
+        responses: {
+            /** @description The member after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StaffMember"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The revision is no longer current. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
     staffGetProductPrice: {
         parameters: {
             query?: never;
@@ -3692,6 +4713,91 @@ export interface operations {
             401: components["responses"]["LocalFacilityUnauthorized"];
             403: components["responses"]["LocalFacilityForbidden"];
             404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    listBookingMessages: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Older messages than this number, newest first. Not together with after. */
+                before?: number;
+                /** @description Newer messages than this number, oldest first. */
+                after?: number;
+            };
+            header: {
+                Origin: "http://localhost:5173";
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of messages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingMessagePage"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            413: components["responses"]["LocalFacilityTooLarge"];
+            429: components["responses"]["LocalFacilityRateLimited"];
+            503: components["responses"]["LocalFacilityUnavailable"];
+        };
+    };
+    sendBookingMessage: {
+        parameters: {
+            query?: never;
+            header: {
+                Origin: "http://localhost:5173";
+                "X-Sauna-CSRF": string;
+                "Idempotency-Key": string;
+            };
+            path: {
+                facilityID: string;
+                reservationID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BookingMessageRequest"];
+            };
+        };
+        responses: {
+            /** @description The number of the saved message. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BookingMessageReceipt"];
+                };
+            };
+            400: components["responses"]["LocalFacilityBadRequest"];
+            401: components["responses"]["LocalFacilityUnauthorized"];
+            403: components["responses"]["LocalFacilityForbidden"];
+            404: components["responses"]["LocalFacilityNotFound"];
+            /** @description The key was already used in this conversation by another person or with another text. Nothing changed. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["InventoryHoldConflict"];
+                };
+            };
             413: components["responses"]["LocalFacilityTooLarge"];
             429: components["responses"]["LocalFacilityRateLimited"];
             503: components["responses"]["LocalFacilityUnavailable"];

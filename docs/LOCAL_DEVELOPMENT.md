@@ -62,7 +62,7 @@ The GET form works without JavaScript. Dates and times are in Asia/Tokyo. Day vi
 
 The server sends anonymous GET requests to the published product list and per-product availability endpoints on 127.0.0.1:8080. It rejects redirects and unexpected responses, sends no authentication headers and returns no-store pages. To bound usage of the API's shared rate limit, a search shows the first eight products of one kind, requests two at a time, stops scheduling on 429 and uses a five-second deadline. There is no pagination. Each remaining count is an independent snapshot. A failed request does not imply zero stock. The search neither reserves inventory nor calculates prices.
 
-Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at 536b34d5148db141fc6a5219d7210fb929950f30. Only generated types are committed alongside that snapshot.
+Public Playwright tests use a test-only Bun preload for synthetic upstream responses. Normal start, development and Passkey tests never load that fixture. The OpenAPI snapshot matches sauna-api at eff222a0cc9308bc7a4317153efdc572d9dca5f8. Only generated types are committed alongside that snapshot.
 
 ## Booking cart
 
@@ -74,7 +74,7 @@ Before holding inventory, a matching tent search lets the customer replace the t
 
 The cart makes the total and applicable deadline the accessible name of the result and describes the operation state separately. Keyboard users can Tab from a result to the next available action. A delayed response leaves focus on a field selected while waiting. The cart tests cover these behaviors on desktop and mobile-width Chromium. Screen readers and physical devices require separate checks.
 
-The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations, hold cancellation, test checkout sessions and the preview, application and receipt of a confirmed booking's cancellation, and GET requests for the customer's reservations and their details, either before checkout or with the full history. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
+The booking proxy permits same-origin customer POST requests for quotes, holds, pending reservations, hold cancellation, test checkout sessions and the preview, application and receipt of a confirmed booking's cancellation, and GET requests for the customer's reservations and their details, either before checkout or with the full history, and reading and sending the messages of an own booking. The server checks ownership and facility access. The public search does not send the customer cookie. The current tab stores the public selection in sessionStorage. After quoting, the selection and operation state are encrypted with a key derived from the current session's in-memory CSRF token. The token and key are never written to storage. This isolates recovery across sessions but does not protect against code running in the same authenticated page.
 
 If a response is lost, reload the same tab and retry explicitly. An uncertain hold uses its original idempotency key even past the quote deadline. Reloading performs no mutation. Restored data reflects the last known result. Closing the tab, clearing its storage or losing the session can prevent recovery and does not cancel a server-side hold. Use the customer reservations page to look up created reservations. Checkout starts only from a reservation detail. The cart cannot report the payment outcome.
 
@@ -94,6 +94,17 @@ To check the history against the real API, start it with [a dedicated history co
 Details show the saved item order, product names, times in Japan, billing quantities and integer amounts. A hold can be cancelled only from a pending, unexpired detail after explicit confirmation. [Confirmed bookings](#cancelling-a-confirmed-booking) follow separate steps. A cancelled or expired record is read-only. Expiry alone does not prove stock release. A lost cancellation response requires another lookup. The page never automatically repeats a cancellation.
 
 The page keeps all reservation data in memory. Switching away, login changes, invalid sessions, failed reads and facility edits discard the list, details and confirmation. An already open cart in another tab may reflect an earlier operation. Look up the latest state before acting. No reservation history data is saved to the address bar, localStorage or sessionStorage. An unresolved cancellation is the only exception, as described below.
+
+## Messages with the facility
+
+Below the detail of any booking the customer can read and write messages. The rules are in [ADR-0061](https://github.com/sauna-studio/sauna-docs/blob/main/docs/adr/0061-booking-messages.md) and the [API guide](https://github.com/sauna-studio/sauna-api/blob/main/docs/LOCAL_BOOKING_MESSAGES.md).
+
+- The page never says who answered for the facility. It shows the text as it is, without links, because a link could lead to a false payment page.
+- One page holds 25 messages, so that the longest texts fit in one reply of the proxy. Both the proxy and the browser reject a page with a gap. While the detail is open the page asks for newer messages once a minute.
+- A send fixes one random key. If the reply is lost, the text and the key stay and the customer can send them again without a second copy, or give up. A refusal of the first attempt proves that nothing was saved, so the text stays editable.
+- Closing the detail or switching away clears the messages. An unsent text or an attempt with an unknown result stays in memory and returns only for the same person and booking. Reloading the page discards it.
+
+There is no notification. The page tells the customer to look here for a reply.
 
 ## Cancelling a confirmed booking
 
