@@ -650,6 +650,30 @@ for (const [name, change, badge, texts] of [
 		['施設の都合により', '全額が返金の対象です', '返金手続き中']
 	],
 	[
+		'a refund that the facility handles by hand',
+		{
+			status: 'cancelled',
+			paymentStatus: 'paid',
+			refundStatus: 'failed',
+			needsReview: true,
+			refundHandling: 'facility_refund'
+		},
+		'取消済み',
+		['施設で返金を手続き', '届いていない場合は、予約IDを添えて施設にご連絡ください']
+	],
+	[
+		'a refund that the facility has checked',
+		{
+			status: 'cancelled',
+			paymentStatus: 'paid',
+			refundStatus: 'pending',
+			needsReview: true,
+			refundHandling: 'facility_checked'
+		},
+		'取消済み',
+		['施設で確認済み', '施設での確認が終わりました']
+	],
+	[
 		'a completed refund that staff must still review',
 		{ status: 'cancelled', paymentStatus: 'paid', refundStatus: 'succeeded', needsReview: true },
 		'取消済み',

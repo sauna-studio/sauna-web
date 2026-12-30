@@ -114,6 +114,8 @@ The page follows [ADR-0051](https://github.com/sauna-studio/sauna-docs/blob/main
 2. The customer applies on those terms. The page creates one random UUID v4 and saves it with the facility, booking and amounts before sending. Without storage it does not apply. The API checks the amounts again and answers 409 if they changed. The page never adopts new amounts by itself.
 3. Acceptance is not a completed refund. The page points to the history for the state of the refund.
 
+If the automatic refund stops and the facility handles it by hand, the history says so instead of asking the customer to contact the facility. This is only a statement by the facility, so the page never calls it a completed refund and asks the customer to get in touch if the money does not arrive. See [ADR-0063](https://github.com/sauna-studio/sauna-docs/blob/main/docs/adr/0063-decided-seat-release.md).
+
 If the reply is lost or the customer leaves, the next look at that booking shows the unresolved application. The customer looks it up with the original ID. A missing receipt does not prove a failure. Only then can the customer send the same application again, with the same ID and terms.
 
 The unresolved record is encrypted in the current tab with a key derived from the session's CSRF token, like the cart. Another login cannot read it. It is removed after a receipt, once the history shows the booking as cancelled, and on sign-out in that tab. After a 409 the page checks the session and looks for a receipt before it removes the record.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Summary } from './client.js';
-import { explanation, isOverdue, refundLabel, statusLabel } from './status.js';
+import { asksForContact, explanation, isOverdue, refundLabel, statusLabel } from './status.js';
 
 const deadline = '2031-01-01T01:15:00Z';
 const before = Date.parse(deadline) - 1;
@@ -80,6 +80,18 @@ describe('reservation status', () => {
 		expect(explanation(value, before)).toContain(text);
 		expect(explanation(value, before)).not.toContain(promise);
 		if (value.refundStatus === 'pending') expect(refundLabel(value)).toBe('返金は未確認');
+	});
+
+	it('never presents what the facility states as a completed refund', () => {
+		for (const refundStatus of ['pending', 'failed'] as const)
+			for (const refundHandling of ['facility_refund', 'facility_checked'] as const) {
+				const handled = { ...item('cancelled', 'paid', refundStatus, true), refundHandling };
+				const text = explanation(handled, before) + refundLabel(handled);
+				expect(text).not.toMatch(/返金済み|返金しました|返金は完了/);
+				expect(text).toContain('施設に');
+				expect(asksForContact(handled)).toBe(false);
+				expect(asksForContact({ ...handled, refundHandling: undefined })).toBe(true);
+			}
 	});
 
 	it('warns against a second payment from the moment checkout starts', () => {
