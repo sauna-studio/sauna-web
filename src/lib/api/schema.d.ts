@@ -1349,7 +1349,7 @@ export interface components {
             totalMinor: components["schemas"]["CartAmountMinor"];
             refundMinor: components["schemas"]["CartAmountMinor"];
             /**
-             * @description What was recorded about the refund, which is not checked again after a success. A later failure or dispute may stay unknown. succeeded remains even if one is recorded, so never show it without attention. Only succeeded has refundedAt.
+             * @description What was recorded about the refund. It is looked up again for some months after a success, so a later failure or dispute can take days to appear or stay unknown. succeeded remains even if one is recorded, so never show it without attention. Only succeeded has refundedAt.
              * @enum {string}
              */
             refundStatus: "not_required" | "pending" | "succeeded" | "failed";
@@ -1480,7 +1480,7 @@ export interface components {
              * @enum {string}
              */
             refundStatus: "none" | "not_required" | "pending" | "succeeded" | "failed";
-            /** @description Staff must check the records. A verified refund can still be shown as succeeded. */
+            /** @description Staff must check the records. A verified refund can still be shown as succeeded, unless it failed afterwards. */
             needsReview: boolean;
             /**
              * @description Present only when the facility cancelled a confirmed booking. The whole amount is then due to the customer, and refundStatus reports the progress. Its absence does not show who cancelled the booking.
