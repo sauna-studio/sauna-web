@@ -17,7 +17,13 @@
 	import { Reservations } from '#lib/booking/reservations.svelte.js';
 	import { displayTime, money, interval } from '#lib/booking/cart.js';
 	import { canCheckout, type Scope, type Summary } from '#lib/booking/client.js';
-	import { explanation, isOverdue, refundLabel, statusLabel } from '#lib/booking/status.js';
+	import {
+		asksForContact,
+		explanation,
+		isOverdue,
+		refundLabel,
+		statusLabel
+	} from '#lib/booking/status.js';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -250,7 +256,7 @@
 								<p class="font-semibold">返金の状況: {refundLabel(selected)}</p>
 							{/if}
 							<p>{explanation(selected, history.now)}</p>
-							{#if selected.needsReview}
+							{#if asksForContact(selected)}
 								<p class="mt-3 rounded-xl bg-secondary p-4">
 									<strong>施設での確認が必要です。</strong><br />
 									もう一度支払ったり予約し直したりする前に、予約IDを添えて施設にご連絡ください。
@@ -457,7 +463,7 @@
 												{#if refundLabel(item)}
 													<span class="text-sm font-medium">{refundLabel(item)}</span>
 												{/if}
-												{#if item.needsReview && item.status !== 'under_review'}
+												{#if asksForContact(item) && item.status !== 'under_review'}
 													<span class="text-sm font-medium">要確認</span>
 												{/if}
 												<span class="text-sm tabular-nums">

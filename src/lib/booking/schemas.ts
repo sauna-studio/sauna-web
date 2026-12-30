@@ -210,6 +210,7 @@ const reservationHistoryEntry = z
 		refundStatus: z.enum(['none', 'not_required', 'pending', 'succeeded', 'failed']),
 		needsReview: z.boolean(),
 		cancelledBy: z.literal('facility').optional(),
+		refundHandling: z.enum(['facility_refund', 'facility_checked']).optional(),
 		actions: z
 			.array(z.enum(['start_checkout', 'resume_checkout', 'cancel_hold', 'preview_cancellation']))
 			.max(2),
@@ -236,6 +237,9 @@ const reservationHistoryEntry = z
 			// The facility can only cancel a paid booking, and always refunds it.
 			(!entry.cancelledBy ||
 				(status === 'cancelled' && !['none', 'not_required'].includes(refundStatus))) &&
+			// A confirmed refund says more than a statement by the facility.
+			(!entry.refundHandling ||
+				(status === 'cancelled' && ['pending', 'failed'].includes(refundStatus))) &&
 			new Set(actions).size === actions.length &&
 			actions.every((action) => allowed[action])
 		);

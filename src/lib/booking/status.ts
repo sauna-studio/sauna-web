@@ -2,7 +2,13 @@ import type { Summary } from './client.js';
 
 type State = Pick<
 	Summary,
-	'status' | 'paymentStatus' | 'refundStatus' | 'needsReview' | 'expiresAt' | 'cancelledBy'
+	| 'status'
+	| 'paymentStatus'
+	| 'refundStatus'
+	| 'refundHandling'
+	| 'needsReview'
+	| 'expiresAt'
+	| 'cancelledBy'
 >;
 
 const waitForResult =
@@ -34,7 +40,14 @@ export function statusLabel(item: State, now: number) {
 	}
 }
 
-export function refundLabel({ refundStatus, needsReview }: State) {
+/** The facility already looks after a refund that it handles by hand. */
+export const asksForContact = ({ needsReview, refundHandling }: State) =>
+	needsReview && !refundHandling;
+
+export function refundLabel({ refundStatus, refundHandling, needsReview }: State) {
+	// Only the facility states this, so it must not read like a completed refund.
+	if (refundHandling)
+		return refundHandling === 'facility_refund' ? '施設で返金を手続き' : '施設で確認済み';
 	switch (refundStatus) {
 		case 'none':
 			return null;
@@ -50,7 +63,11 @@ export function refundLabel({ refundStatus, needsReview }: State) {
 	}
 }
 
-function refundText({ refundStatus, needsReview }: State) {
+function refundText({ refundStatus, refundHandling, needsReview }: State) {
+	if (refundHandling === 'facility_refund')
+		return '施設が返金の手続きを進めました。届くまでに日数がかかることがあります。届いていない場合は、予約IDを添えて施設にご連絡ください。';
+	if (refundHandling === 'facility_checked')
+		return 'お支払いと返金について、施設での確認が終わりました。ご不明な点は、予約IDを添えて施設にお問い合わせください。';
 	switch (refundStatus) {
 		case 'none':
 			return '';

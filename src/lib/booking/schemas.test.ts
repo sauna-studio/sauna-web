@@ -332,6 +332,22 @@ describe('reservation history', () => {
 		])
 			expect(accepts({ status, paymentStatus, refundStatus, needsReview, actions })).toBe(true);
 	});
+	it('accepts a statement by the facility only while the refund is unconfirmed', () => {
+		const cancelled = { status: 'cancelled', actions: [], refundHandling: 'facility_refund' };
+		expect(accepts({ ...cancelled, refundStatus: 'pending' })).toBe(true);
+		expect(accepts({ ...cancelled, refundStatus: 'failed', needsReview: true })).toBe(true);
+		expect(
+			accepts({ ...cancelled, refundStatus: 'pending', refundHandling: 'facility_checked' })
+		).toBe(true);
+		for (const change of [
+			{ ...cancelled, refundStatus: 'succeeded' },
+			{ ...cancelled, refundStatus: 'not_required' },
+			{ ...cancelled, refundStatus: 'pending', refundHandling: 'refunded_in_stripe' },
+			{ ...cancelled, refundStatus: 'pending', refundHandling: null },
+			{ refundHandling: 'facility_refund' }
+		])
+			expect(accepts(change)).toBe(false);
+	});
 	it('accepts a cancellation by the facility only with a refund', () => {
 		const cancelled = { status: 'cancelled', actions: [], cancelledBy: 'facility' };
 		expect(accepts({ ...cancelled, refundStatus: 'pending' })).toBe(true);
